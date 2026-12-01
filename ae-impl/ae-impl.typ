@@ -1,8 +1,11 @@
 #import "toby.typ": scratch
 #import "@preview/mannot:0.4.0": markhl
 #import "@preview/curryst:0.6.0": rule, prooftree, rule-set
+#import "@preview/prooflists:0.1.0": prooflist
 #import "@preview/cetz:0.5.3": canvas, draw, tree
 #import "@preview/ctheorems:2.0.0": *
+#import "@preview/drafting:0.2.2": *
+#import "@preview/fletcher:0.6.0": diagram, node, edge
 #show: thm-rules
 #import thm-themes.ams: *
 
@@ -35,6 +38,17 @@
     kwargs.name = smallcaps(kwargs.name)
   }
   prooftree(rule(..kwargs, ..args.pos()))
+}
+#let coprooftree(gap: 1.5pt, ..args) = {
+  show line: it => move(
+    dy: 0.125em,
+    rect(
+      width: it.length,
+      height: gap,
+      stroke: (top: it.stroke, bottom: it.stroke, left: none, right: none),
+    )
+  )
+  prooftree(..args)
 }
 #let trans(x) = $bracket.l.stroked #x bracket.r.stroked$
 
@@ -312,11 +326,15 @@ defined as follows:
   ),
   onerule(
     $E subset.eq.sq F$,
+    $sans("op") in.not sans("dom")(E)$,
+    $E subset.eq.sq F, sans("op"): F'$
+  ),
+  onerule(
+    $E subset.eq.sq F$,
     $E' subset.eq.sq F'$,
     $E, sans("op"): E' subset.eq.sq F, sans("op"): F'$
   )
 ))
-
 
 We now proceed to our typing rules.
 We have judgments $Gamma tack V: A$ for values and $Gamma tack M: A bang E$
@@ -387,9 +405,32 @@ for computations. All judgments are parameterized by a fixed signature $Sigma$.
 All value rules are standard except for #smallcaps[TV-Now],
 which merely introduces the "later modality" $circle$.
 
-TODO: discuss computation types, once we're sure the proofs work!
+Computation rules #smallcaps[TC-Val], #smallcaps[TC-Let],
+and #smallcaps[TC-App]
+are standard for effectful FGCBV. We allow the trivial computation
+$punct("val")$ to have any effect, and we say the
+subcomputations of $punct("let")$s should have the same effect type.
+Similarly to #smallcaps[TC-Val], rule #smallcaps[TC-Await]
+assigns an arbitrary effect type.
 
-=== Metatheory
+In #smallcaps[TC-Prom], the premises ensure $M$
+has the same type as $p$, and that this type is guarded
+by the $circle$ modality (which must be eliminated with an
+$punct("await")$).
+When typing $M$, we appeal to the signature $Sigma$
+for the type of the interrupt payload, bound to $x$.
+$M$ has the effect $E[sans("op")]$, so that the rule can be read
+top-down as a "rolling" of $E[sans("op")]$ into $E$.
+
+Conversely, #smallcaps[TC-Inter] can be read top-down
+as an "unrolling" of $E[sans("op")]$.
+We check that the payload $V$ has type according to the signature
+$Sigma$. The interrupted computation $M$ retains its type.
+Finally, rule #smallcaps[TC-Sub] integrates the aforementioned
+subeffecting judgment into our type-and-effect system.
+
+
+=== Metatheory <aesimple-meta>
 
 *Result Forms.* We begin by considering what the _result forms_
 of our calculus are, which differ slightly from
@@ -486,6 +527,11 @@ restricts the cases where a variable can occur.
     or $V equiv x$ for some $x in sans("dom") Gamma°$.
 ] <aesimple-canon>
 
+#inline-note[
+  TODO: subeffecting-respecting inversion lemma,
+  since rules are not strictly syntax-directed
+]
+
 *Progress.*
 With our result forms and canonical forms lemma,
 we are now prepared to state and prove progress.
@@ -496,7 +542,7 @@ because of the $punct("promise")$ evaluation-context case.
   If $Gamma° tack M : A bang E$, then either $M ~> N$,
   $M equiv cal(P)[punct("val") V]$,
   or $sans("dom")(Gamma°) "blocks" M$.
-]
+] <aesimple-prog>
 
 #proof[
   By induction on the typing derivation, as usual.
@@ -625,7 +671,7 @@ because of the $punct("promise")$ evaluation-context case.
       )))
     ]
 
-    #subcase[$M equiv cal(P)[punct("val") V]$][
+    #subcase[$M equiv cal(P)[punct("val") W]$][
       We further subcase on the structure of $cal(P)$:
       #subcase[$[.]$][
         Rule #smallcaps[E-Disc] gives us
@@ -635,15 +681,15 @@ because of the $punct("promise")$ evaluation-context case.
         If $sans("op") = sans("op'")$, then
         rule #smallcaps[E-Prom] gives us a step:
         $
-          &einter("op", V, eprom("op", x, N, p, cal(P)[punct("val") V])) \
-          ~>& elet(p, N[V\/x], einter("op", V, cal(P)[punct("val") V]))
+          &einter("op", V, eprom("op", x, N, p, cal(P)[punct("val") W])) \
+          ~>& elet(p, N[V\/x], einter("op", V, cal(P)[punct("val") W]))
         $
         If $sans("op") eq.not sans("op'")$, then
         rule #smallcaps[E-Fwd] also gives us a step:
 
         $
-          &einter("op", V, eprom("op'", x, N, p, cal(P)[punct("val") V])) \
-          ~>& eprom("op'", x, N, p, einter("op", V, cal(P)[punct("val") V]))
+          &einter("op", V, eprom("op'", x, N, p, cal(P)[punct("val") W])) \
+          ~>& eprom("op'", x, N, p, einter("op", V, cal(P)[punct("val") W]))
         $
       ]
     ]
@@ -821,12 +867,12 @@ and plugging lemmas as corollaries of
 
 We have similar lemmas for pure contexts:
 #lemma[Pure context typing][
-  If $Gamma tack cal(P) : A bang E => B bang F tack.l Gamma°$,
+  If $Gamma tack cal(F) : A bang E => B bang F tack.l Gamma°$,
   then $E equiv F$ and $Gamma° equiv emptyset$.
 ]
 
 We write $Gamma tack cal(F): A => B bang E$
-to abbreviate $Gamma tack cal(P) : A bang E => B bang E tack.l emptyset$.
+to abbreviate $Gamma tack cal(F) : A bang E => B bang E tack.l emptyset$.
 
 #lemma[Pure context decomposition][
   If $Gamma tack cal(F)[M]: B bang E$,
@@ -846,7 +892,7 @@ We are now ready to state and prove preservation:
 
 #theorem[Preservation][
   If $Gamma tack M : A bang E$ and $M ~> N$, then $Gamma tack N : A bang E$.
-]
+] <aesimple-prez>
 
 #proof[
   By induction on the derivation of $M ~> N$, as usual.
@@ -1099,219 +1145,9 @@ We are now ready to state and prove preservation:
 
 === Design Considerations <seq-consid>
 
-== Extended Handlers <aehext>
-
-We consider the extension of $lambda_æ$ with
-_stateful_ and _reinstallable_ interrupt handlers.
-To avoid repetition, we only discuss
-the changes made to the language of @lambda-ae-simply.
-
-=== Promise Handlers
-
-We extend the form of promise handlers to the following:
-$
-  epromst("op", x med r med s, M, V, p, N)
-$
-Handling now binds two additional variables in $M$.
-We can _reinstall_ the promise handler via $r$,
-and $s$ represents the _state_ of the handler.
-The initial state is given by $V$.
-
-The semantics for handling a promise is extended to bind these
-two additional variables:
-
-$
-  &einter("op", V, cal(F)[epromst("op", x med r med s, M, W, p, N)]) \
-  ~>
-  &elet(p, M[V\/x, V_r\/r, W\/s], einter("op", V, cal(F)[N])) \
-  &(V_r eq.delta lambda y.epromst("op", x med r med s, M, y, p, punct("val") p))
-$
-
-The reinstaller $r$ is realized as a function which takes an updated state value as argument, recreates the original promise handler
-with the new state, and returns the corresponding promise variable.
-The _current_ state value $W$ is simply bound to $s$ in $M$.
-
-We can type these extended handlers via the following rule:
-
-#align(center, rule-set(onerule(
-  name: "E-PromRS",
-  $Gamma tack V: A$,
-  $E' subset.eq.sq E[sans("op")]$,
-  $Gamma, x: Sigma[sans("op")],
-  r: A -->^(sans("op"): E') circle C, s: A tack
-  M: circle C bang E'$,
-  $Gamma, p: circle C tack N: B bang E$,
-  $Gamma tack epromst("op", x med r med s, M, V, p, N):
-  B bang E$
-)))
-
-=== Recursive Types
-
-Consider the handler which always reinstalls itself:
-$
-  eprom("op", x med r, r (), p, N)
-$
-This should have the effect type
-$[sans("op") mapsto [sans("op") mapsto [sans("op") mapsto ...]]]$,
-ad infinitum.
-
-Ahman and Pretnar model these infinite
-effect types via a greatest fixed point.
-To work in a DSL of effect types, we must explicitly
-consider recursion. We want to write the above type as
-$mu epsilon . [sans("op") mapsto epsilon]$.
-
-$
-  E &::= angle(rho) | epsilon | mu epsilon . E \
-  rho &::= emptyset | rho, sans("op"): E
-$
-
-We must forbid _non-contractive_ types of form e.g. $mu epsilon . epsilon$.
-
-Our join algorithm now has the following case,
-and is no longer obviously terminating:
-
-$
-  angle(rho) union.sq mu epsilon. F eq.delta angle(rho) union.sq F[mu epsilon. F\/ epsilon]
-$
-
-(to be continued...)
-
-= Continuations <cont>
-
-= Parallel Fragment <par>
-
-= Asynchrony & Inbound Effects <inbound>
-
-= Inbound Effects are Delimited Control <dc>
-
-= Non-Deterministic Concurrency <ndc>
-
-= Peeling Back the Layers
-
-Starting with Ahman and Pretnar's asynchronous effects,
-we progressively strip away inessential features to reach
-the core operational insight _beyond_ asynchrony: the _inversion of effect flow_.
-
-== $lambda_æ$, "Put Simply"
-
-A re-presentation of Ahman and Pretnar's original calculus
-of asynchronous effects, $lambda_æ$, with a streamlined
-operational semantics.
-We here neglect the higher-order extensions.
-
-=== Syntax
-
-We present the calculus in fine-grain call-by-value style.
-Runtime-only syntactic constructs and categories are
-#highlight(fill: luma(220))[highlighted in gray].
-
-$
-  "Values" V, W &::= x | () | lambda x.M | (V, W) | punct("now") V \
-  "Computations" M, N &::= punct("val") V | elet(x, M, N)
-  | V med W | punct("fst") V | punct("snd") V \
-& | punct("signal") sans("op")(V)
-  | eprom("op", x, M, p, N)
-  | punct("await")(V) \
-& | grey(einter("op", V, M)) \
-  grey("Promise Contexts " cal(P)) &::=
-  [.] | eprom("op", x, M, p, cal(P)) \
-  grey("Evalutation Contexts " cal(E)) &::=
-  [.] | elet(x, cal(E), N) | eprom("op", x, M, p, cal(E)) \
-  &| einter("op", V, cal(E))\
-  grey("Pure Contexts " cal(F)) &::=
-  [.] | elet(x, M, cal(F)) \
-  grey("Processes " P\, Q) &::= punct("run") M | P || Q \
-  "Variables" x, y, p, q &in sans("Var") \
-  "Operation names" sans("op") &in Sigma
-$
-
-*Values.* Standard values include variables $x$,
-the unit value $()$, functions $lambda x.M$, and pairs $(V, W)$.
-The only non-standard value is the
-_fulfilled promise_, $punct("now") V$, which denotes that
-some previously-made promise has been fulfilled with value $V$.
-(These are _not_ runtime-only syntax: the programmer writes these
-as the return values of promise clauses.)
-
-*Computations*. The standard FGCBV constructs let us
-lift values $V$ to computations via $punct("val") V$
-and sequence computations $M$ and $N$ via $elet(x, M, N)$.
-As usual, we apply functions via $V med W$ and project pairs via
-$punct("fst") V$ and $punct("snd") V$.
-
-The remaining constructs are $lambda_æ$-specific.
-We can _signal_ an operation to all other processes
-via $punct("signal") sans("op")(V)$. Here, $sans("op")$
-is an operation name drawn from a fixed signature $Sigma$,
-and $V$ is a payload value sent with the signal.
-
-Other processes can _promise to handle_ this signal
-via form $eprom("op", x, M, p, N)$.
-On receiving a signal with matching name $sans("op")$, we bind the
-payload to $x$ in $M$ and execute $M$.
-The result of $M$ will be bound to $p$ in $N$.
-The semantics of promise handlers is _non-blocking_, i.e.
-$N$ can evaluate even if we have not yet handled $sans("op")$.
-$N$ may contain free occurences of $p$, so to use $p$ safely,
-we must explicitly _await_ its value via $punct("await") V$,
-which blocks until $V$ is a fulfilled promise.
-
-Finally, runtime-only computation $einter("op", V, M)$ represents
-the reception of a signal $sans("op")$ with payload $V$
-in computation $M$. This signal may _interrupt_ the normal
-evaluation of $M$ by reacting with a promise handler, hence
-the name of the construct.
-
-*Processes.* Our simple processes are either lifted computations
-$punct("run") M$, or two processes in parallel $P || Q$.
-A _structural congruence_ relation $equiv$ on processes is
-given simply by associativity and commutativity of $||$.
-
-=== Sequential Semantics
-
-We define a small-step operational semantics via judgment
-$M arrow.squiggly N$ as follows.
-Substitution $M[V\/x]$ is defined as expected.
-
-#align(center, rule-set(
-  onerule(
-    name: "E-Ctx",
-    $M arrow.squiggly N$,
-    $cal(E)[M] arrow.squiggly cal(E)[N]$
-  )
-))
-
-$
-  elet(x, cal(P)[punct("val") V], M)
-  &arrow.squiggly
-  cal(P)[M[V\/x]] & #smallcaps("E-Val")\
-  (lambda x.M) med V &arrow.squiggly M[V\/x] & #smallcaps("E-App")\
-  punct("fst") (V, W) &arrow.squiggly punct("val") V & #smallcaps("E-Fst")\
-  punct("snd") (V, W) &arrow.squiggly punct("val") W & #smallcaps("E-Snd")\
-  punct("await now") V &arrow.squiggly punct("val") V & #smallcaps("E-Await")\
-  einter("op", W, cal(P)[punct("val") V])
-  &arrow.squiggly
-  cal(P)[punct("val") V]
-  & #smallcaps("E-Disc") \
-  && ("where" sans("op") in.not cal(P))
-  $$
-  &einter("op", V, cal(E)[eprom("op", x, M, p, N)])
-  & quad #smallcaps("E-Prom") \
-  &arrow.squiggly
-  elet(p, M[V\/x], einter("op", V, cal(E)[N]))
-  &("where" sans("op") in.not cal(E)) \
-$
-
-Rules #smallcaps("E-App"),
-#smallcaps("E-Fst"), and #smallcaps("E-Snd") are standard.
-Rule #smallcaps("E-Await") unwraps a fulfilled promise
-(and notably _blocks_ until the promise is fulfilled).
-
 *Promise Contexts*. The rule #smallcaps("E-Val") is non-standard
-for an FGCBV system due to the presence of a _promise context_
-$cal(P)$ around the value $V$. A promise context is simply
-a stack of promise handlers.
+for an FGCBV system due to the presence of a promise context
+$cal(P)$ around the value $V$.
 In #smallcaps("E-Val"), we "lift" this context from the value
 onto the continuation $M$.
 
@@ -1364,75 +1200,42 @@ $
   eprom("op", x, M, p, N[p\/x])
 $
 
-This "promise-lifting" behavior mimics the algebraicity of handlers
-in Ahman and Pretnar's original calculus, where promise handlers
-"bubble out" of $punct("let")$-statements.
+*Let-Algebraicity.* The "bubbling" in Ahman and Pretnar's system
+primarily stems from the following "let-algebraicity" step rule:
+$
+  elet(x, eprom("op", y, M, p, N_1), N_2)
+  ~>
+  eprom("op", y, M, p, elet(x, N_1, N_2))
+$
+We eliminate this via syntactic contexts in two key rules.
+The first is the aforementioned #smallcaps[E-Val]:
+they use the standard rule, where the first computation
+must be _exactly_ $punct("val") V$.
+One step via our rule is equivalent to some (possibly zero)
+let-algebraicity steps, plus one of their #smallcaps[E-Val] steps.
 
-*Discarding*. We also use promise contexts to define
-_interrupt discarding_ in the rule #smallcaps("E-Disc").
-Intuitively, we can safely ignore an interrupt around
-an inert value $punct("val") V$.
-We generalize this idea to _unrelated_ stacks of promises
-via $cal(P)[punct("val") V]$ and the side condition
-$sans("op") in.not cal(P)$, which is defined as follows:
+The other significant change from Ahman and Pretnar's semantics to ours
+is the presence of pure contexts $cal(F)$ in the promise rules
+#smallcaps[E-Prom] and #smallcaps[E-Fwd].
+Their versions require that the $punct("interrupt")$ and $punct("promise")$ are _directly_ "next to" each other.
+Our #smallcaps[E-Prom] is equivalent to some (possibly zero)
+let-algebraicity steps, plus one of their #smallcaps[E-Prom] steps,
+and likewise for #smallcaps[E-Fwd].
 
-#align(center, rule-set(
-  onerule(
-    $sans("op") in.not [.]$
-  ),
-  onerule(
-    $sans("op") in.not cal(P)$,
-    $sans("op") eq.not sans("op")'$,
-    $sans("op") in.not eprom("op"'med, x, M, p, cal(P))$,
-  )
-))
+In these two rules, we must restrict ourselves to abstracting over
+only pure contexts. Otherwise, we risk breaking the properties
+of the original system: namely, interrupts should not "pass" one another,
+and similarly for promises.
 
-*Promise Handling*.
-The most interesting rule is #smallcaps("E-Prom"), which corresponds
-to the handling of an interrupt.
-We have two "conditions" for this reaction to occur. First, the
-name of the promised operation $sans("op")$
-must match that of the interrupt.
-Second, we require that $sans("op") in.not cal(E)$, which
-is defined similarly to the above:
-
-#align(center, rule-set(
-  onerule(
-    $sans("op") in.not [.]$
-  ),
-  onerule(
-    $sans("op") in.not cal(E)$,
-    $sans("op") in.not elet(x, cal(E), N)$
-  ),
-  onerule(
-    $sans("op") in.not cal(E)$,
-    $sans("op") eq.not sans("op")'$,
-    $sans("op") in.not eprom("op"' med, x, M, p, cal(E))$
-  ),
-  onerule(
-    $sans("op") in.not cal(E)$,
-    $sans("op") eq.not sans("op")'$,
-    $sans("op") in.not einter("op"', V, M)$
-  ),
-))
-
-Intuitively, in the context of #smallcaps("E-Prom"),
-$sans("op") in.not cal(E)$ means that the interrupt is the
-_innermost one_ and the promise handler is the _outermost one_
-for $sans("op")$. We allow $cal(E)$ to mention
-unrelated operations $sans("op")'$,
-i.e. _interrupts implicitly commute_.
-
-If these conditions are satisfied, #smallcaps("E-Prom") immediately
-rewrites the promise-clause as a $punct("let")$-binding.
-This may "interrupt" the evaluation of $N$ with the evaluation of
-$M$. We then follow the standard $punct("let")$-semantics:
-once $M$ has evaluated, we bind its result to $p$
-and continue evaluating $N$.
+Finally, our result forms are identical to Ahman and Pretnar's
+_modulo let-algebraicity_. That is, a result in our system will take
+some (possibly zero) let-algebraicity steps in Ahman and Pretnar's system,
+and once it cannot reduce further,
+it will be in Ahman and Pretnar's result form.
 
 *Deep vs. Shallow.*
-Also in #smallcaps("E-Prom"), we _propagate the interrupt_
-further into the continuation $cal(E)[N]$,
+In #smallcaps("E-Prom"), we _propagate the interrupt_
+further into the continuation $cal(F)[N]$,
 following the design choice of Ahman and Pretnar.
 They note that this behavior mirrors that
 of standard _deep handlers_.
@@ -1440,315 +1243,992 @@ Like with handlers, we might consider an alternative "shallow" rule
 which does not propagate the interrupt:
 
 $
-  &einter("op", V, cal(E)[eprom("op", x, M, p, N)])
+  &einter("op", V, cal(F)[eprom("op", x, M, p, N)])
   & #h(1em) #smallcaps("E-Prom")^* \
   &arrow.squiggly
-  elet(p, M[V\/x], cal(E)[N])
-  &("where" sans("op") in.not cal(E)) \
+  elet(p, M[V\/x], cal(F)[N]) \
 $
 
-It is currently unknown in what situations deep or shallow interrupts might be preferred, or whether they
-are equally expressive (as are deep and shallow handlers).
+We defer to later
+a more detailed discussion of the situations in which
+deep or shallow interrupts might be preferred.
 
-*Evaluation Contexts*.
-The rule #smallcaps("E-Ctx") is of standard form, but the syntax
-of evaluation contexts $cal(E)$ is not:
-they allow reduction
-under $punct("promise")$s and $punct("interrupt")$s
-alongside $punct("let")$s.
-
-The ability to evaluate under promises,
-in conjunction with promise-lifting via #smallcaps("E-Val"),
-gives us our non-blocking semantics:
-a computation $M$ can freely evaluate
-_underneath_ a promise handler.
-Furthermore, if that promise handler binds variable $p$,
-we may evaluate $M$ _with $p$ free_ until we $punct("await") p$!
-Of course, we ought not to be able to _use_ unbound variable
-$p$ until it resolves to a value, which we can enforce by typing.
-
-That we also evaluate under $punct("interrupt")$s
-is a _design choice_ made by Ahman and Pretnar.
-Under this paradigm, an interrupt will "wait" for a
-handler to possibly reveal itself, e.g.:
+_Sheep_ handlers are more natural in the setting with nontrivial
+continuations (explained later),
+but we can formulate them here given products,
+roughly as follows:
 
 $
-  &einter("op", W, (lambda x.eprom("op", y, M, p, N)) med V) \
-  arrow.squiggly
-  &einter("op", W, eprom("op", y, M[V\/x], p, N[V\/x]))
-  quad &(#smallcaps("E-App"))\
-  arrow.squiggly
-  &elet(p, M[V\/x, W\/y], N[V\/x])
-  quad &(#smallcaps("E-Prom"))
-$
-
-An alternative coherent design choice would be to _discard_
-interrupts which don't immediately match a handler.
-We could achieve this by removing interrupts from the syntax of
-evaluation contexts and changing #smallcaps("E-Disc")
-to the following rule:
-
-$
-  einter("op", W, cal(E)[M])
+  &einter("op", V, cal(F)[eprom("op", x, M, p, N)])
+  & #h(1em) #smallcaps("E-Prom")^(**) \
   &arrow.squiggly
-  cal(E)[M]
-  quad & #smallcaps("E-Disc")^*
+  elet((p, y), M[V\/x], einter("op", y, cal(F)[N])) \
 $
 
-with the side conditions that $sans("op") in.not cal(E)$
-and that $cal(E)$ is the "deepest possible" such evaluation context
-(formally, that there is no other nontrivial context $cal(E)'$
-and term $N$ such that $M = cal(E)'[N]$.)
+*Subeffecting.* Subeffecting seems to be necessary to prove preservation.
+(We certainly need some notion of union for our effect types,
+and as previously mentioned, subeffecting follows quite naturally.)
 
-Under this paradigm, the prior example reduces as follows:
+We could have formulated our typing rules for trivial computations
+#smallcaps[TC-Val] and #smallcaps[TC-Await] to have the empty effect,
+and upcasted to an arbitrary effect via subeffecting.
+We choose to immediately assign an arbitrary effect as a shortcut in our proofs.
+(Of course, this arbitrary effect can be the empty effect,
+so we lose no generality by doing so.)
+
+*Modality Introduction.* In #smallcaps[TC-Prom],
+we stipulate that promise handler clause bodies
+(i.e. $M$ in $eprom("op", x, M, p, N)$) should have type $circle A$.
+We could have simply made this type $A$ and moved the $circle$ to
+the semantics, as follows:
+
+#align(center, rule-set(onerule(
+  name: "TC-Prom",
+  $Gamma, x: Sigma[sans("op")] tack M: A bang E[sans("op")]$,
+  $Gamma, p: circle A tack N: B bang E$,
+  $Gamma tack eprom("op", x, M, p, N): B bang E$
+)))
+$
+  &einter("op", V, cal(F)[eprom("op", x, M, p, N)])
+  & #h(1em) #smallcaps("E-Prom")^* \
+  &arrow.squiggly
+  elet(y, M[V\/x], elet(p, punct("val now") y, einter("op", V, cal(F)[N]))) \
+$
+
+Although convenient in some cases, this loses some generality.
+We can no longer directly return a promise variable (from a handler inside $M$),
+as with $p$ in the following example:
+$
+  eprom("first", x, eprom("second", y, punct("val now") y, p, punct("val") p),
+  q, N)
+$
+(Technically this is typeable, but $p$ will have type $circle circle A$
+and will have to be awaited twice in $N$, which is annoying.)
+
+== Extended Handlers <aehext>
+
+We consider the extension of $lambda_æ$ with
+_stateful_ and _reinstallable_ interrupt handlers.
+To avoid repetition, we only discuss
+the changes made to the language of @lambda-ae-simply.
+
+=== Promise Handlers
+
+We extend the form of promise handlers to the following:
+$
+  epromst("op", x med r med s, M, V, p, N)
+$
+Handling now binds two additional variables in $M$.
+We can _reinstall_ the promise handler via $r$,
+and $s$ represents the _state_ of the handler.
+The initial state is given by $V$.
+
+(We also extend the grammar of evaluation and promise contexts
+accordingly.)
+
+The semantics for handling a promise is extended to bind these
+two additional variables:
 
 $
-  &einter("op", W, (lambda x.eprom("op", y, M, p, N)) med V) \
-  arrow.squiggly
-  &(lambda x.eprom("op", y, M, p, N)) med V
-  quad &(#smallcaps("E-Disc")^*)\
-  arrow.squiggly
-  &eprom("op", y, M[V\/x], p, N[V\/x])
-  quad &(#smallcaps("E-App"))
+  &einter("op", V, cal(F)[epromst("op", x med r med s, M, W, p, N)]) \
+  ~>
+  &elet(p, M[V\/x, V_r\/r, W\/s], einter("op", V, cal(F)[N])) \
+  &(V_r eq.delta lambda y.epromst("op", x med r med s, M, y, p, punct("val") p))
 $
 
-Which approach is preferable seems, to me, to be a matter of taste.
+The reinstaller $r$ is realized as a function which takes an updated state value as argument, recreates the original promise handler
+with the new state, and returns the corresponding promise variable.
+The _current_ state value $W$ is simply bound to $s$ in $M$.
 
-=== Concurrent Semantics
+We can type these extended handlers via the following rule:
 
-Note that construct $punct("signal") sans("op")(V)$
-has not yet been given a semantics, nor have we shown how
-the runtime-only construct $einter("op", V, M)$ arises.
-We address both these issues in the concurrent fragment of the semantics, which concerns processes.
+#align(center, rule-set(onerule(
+  name: "E-PromRS",
+  $Gamma tack V: A$,
+  $E' subset.eq.sq E[sans("op")]$,
+  $Gamma, x: Sigma[sans("op")],
+  r: A -->^(sans("op"): E') circle C, s: A tack
+  M: circle C bang E'$,
+  $Gamma, p: circle C tack N: B bang E$,
+  $Gamma tack epromst("op", x med r med s, M, V, p, N):
+  B bang E$
+)))
 
-In our current setting, we assume a fixed number of processes
-(i.e. we do not allow for dynamic process creation).
-Ahman and Pretnar show that a $punct("spawn")$ construct
-can be safely added, and I claim that the same is true of this
-streamlined setting.
+We require an explicit appeal to subeffecting in the rule to prove preservation
+because, as Ahman and Pretnar point out, the effect $E'$ will appear
+covariantly _and_ contravariantly in a derivation for $M$, and so
+cannot simply be increased by rule #smallcaps[TC-Sub].
 
-We have the following (fairly) standard rules on processes:
+=== Recursive Types <aehext-rec>
 
-#align(center, rule-set(
-  onerule(
-    name: "P-Run",
-    $M arrow.squiggly N$,
-    $punct("run") M || P arrow.squiggly punct("run") N || P$
+Consider the handler (with trivial state) which always reinstalls itself:
+$
+  eprom("op", x med r, r (), p, N)
+$
+This should have the effect type
+$[sans("op") mapsto [sans("op") mapsto [sans("op") mapsto ...]]]$,
+ad infinitum.
+
+Ahman and Pretnar model these infinite
+effect types via the greatest fixed point of a set functor.
+To work in a DSL of effect types, we must explicitly
+consider recursion in our language. We want to write the above type as
+$mu X . [sans("op") mapsto X]$.
+
+We redefine our effect types as follows.
+
+$
+  E &::= {rho} | X | mu X . {rho} \
+  rho &::= emptyset | rho, sans("op"): E \
+  X &in sans("EVar")
+$
+
+Rows $rho$ are inductively defined records of effects, as before.
+Effects can be literal rows ${rho}$, but we may also introduce recursion
+via $mu X. {rho}$ or use effect variables $X$
+as usual for recursive types.
+
+We forbid _non-contractive_ types of form e.g. $mu X . X$
+by syntactically stipulating that the continuation-effect $E$ of $mu X. E$
+should be a row, which is our only structure.
+Well-formed effects simply have no free variables, defined as expected.
+
+*Operations on Effects.*
+For the purposes of our operations $union.sq$ and $subset.eq.sq$
+on effect types, we take an _equirecursive_ approach,
+i.e. $mu X.{rho}$ is equal to
+${rho}[mu X. {rho}\/X]$. (Substitution is standard.)
+
+We start with subeffecting, as it is the most "standard".
+(This problem is isomorphic to the problem of record
+subtyping with recursive types.)
+We define the notion of _effect simulations_.
+
+Let $sans("Eff")$ be the set of all well-formed effect types given
+by the above grammar.
+Define $"unfold": sans("Eff") -> sans("Eff")$ as follows:
+$
+  "unfold"(mu X . {rho}) &= {rho}[(mu X . {rho})\/X] \
+  "unfold"({rho}) &= {rho}
+$
+
+#definition[Effect simulation][
+  A relation $R subset.eq sans("Eff") times sans("Eff")$
+  is an _effect simulation_ if, whenever $(E, F) in R$, then
+  $"unfold"(E) = {rho_1}$ and $"unfold"(F) = {rho_2}$, and
+  for all $sans("op") in sans("dom")(rho_1)$,
+  we have $(rho_1[sans("op")], rho_2[sans("op")]) in R$.
+]
+
+#definition[Subeffecting][
+  Let $subset.eq.sq$ be the union of all effect simulations.
+  Equivalently, say $E subset.eq.sq F$ (read "$E$ is a subeffect of $F$")
+  if there exists _some_ effect simulation $R$ with $(E, F) in R$.
+]
+
+$subset.eq.sq$ is a _preorder_, but not a _partial order_.
+In particular, $subset.eq.sq$
+is not antisymmetric: for instance,
+$E = mu X. {sans("op"): X}$ and its unfolding
+$F = {sans("op"): mu X. {sans("op"): X}}$ are not syntactically equal,
+but $E subset.eq.sq F$ and $F subset.eq.sq E$.
+
+We define _bisimulation_ $E approx F$ to hold
+when $E subset.eq.sq F$ and $F subset.eq.sq E$.
+
+We can now proceed to a similar characterization of _joins_:
+
+#definition[Join bisimulation][
+  A relation $R subset.eq sans("Eff") times sans("Eff") times sans("Eff")$
+  is a _join bisimulation_ if, whenever $(E, F, G) in R$, then:
+  - $"unfold"(E) = {rho_1}$ and $"unfold"(F) = {rho_2}$ and
+    $"unfold"(G) = {rho_3}$,
+  - $sans("dom")(rho_1) union sans("dom")(rho_2) = sans("dom")(rho_3)$, and
+  - for all $sans("op") in sans("dom")(rho_3)$, we have
+    $(rho_1[sans("op")], rho_2[sans("op")], rho_3[sans("op")]) in R$.
+]
+
+#definition[Joins][
+  Let $union.sq$ be the union of all join bisimulations.
+  Equivalently, say $E union.sq F = G$
+  if there exists _some_ join bisimulation $R$ with $(E, F, G) in R$.
+]
+
+We write $E union.sq F$ to abbreviate that there is
+_some_ $G$ for which $E union.sq F = G$.
+We justify this notation via the following lemma:
+
+#lemma[Join functionality-up-to-$approx$][
+  If $E union.sq F = G_1$ and $E union.sq F = G_2$,
+  then $G_1 approx G_2$.
+]
+
+We retain a semblance of the _join-semilattice_ structure of before:
+
+#lemma[
+  $angle(sans("Eff")\, union.sq)$
+  is a _join-semilattice up to_ $approx$.
+  More specifically, we have:
+  - Associativity:
+    $(E union.sq F) union.sq G approx E union.sq (F union.sq G)$.
+  - Commutativity:
+    $E union.sq F approx F union.sq E$.
+  - Idempotency:
+    $E union.sq E approx E$.
+]
+
+All of these developments can be given an algorithm
+(following Gay & Hole, in the Pierce/Sangiorgi style)
+and proved sound and complete. I do not dwell on this for now.
+#margin-note[might be good to do for an "implementation" paper?]
+
+=== Metatheory
+
+*Type Safety.*
+None of our lemmas change significantly from @aesimple-meta.
+(Notably, this includes our context-typing judgments/lemmas.)
+We explicate how the extensions change our proofs
+of progress and preservation:
+
+#theorem[Progress][
+  If $Gamma° tack M : A bang E$, then either $M ~> N$,
+  $M equiv cal(P)[punct("val") V]$,
+  or $sans("dom")(Gamma°) "blocks" M$.
+]
+
+#proof[
+  We only work through the cases
+  which involve the extended promise handlers;
+  the rest are identical to @aesimple-prog.
+
+  #case[TC-PromRS][
+    We start with the following:
+    #align(center, rule-set(prooftree(
+      rule(
+        name: smallcaps[E-PromRS],
+        $...$,
+        rule($(1)$, $Gamma, p: circle C tack N: B bang E$),
+        $Gamma tack epromst("op", x med r med s, M, V, p, N):
+        B bang E$
+      )
+    )))
+    By inductive hypothesis on (1), we have three subcases:
+
+    #subcase[$N ~> N'$][
+      We rederive a step via context
+      $cal(E) = epromst("op", x med r med s, M, V, p, [.])$ as follows:
+      #align(center, rule-set(onerule(
+        name: "E-Ctx",
+        $N ~> N'$,
+        $epromst("op", x med r med s, M, V, p, N)
+        ~> epromst("op", x med r med s, M, V, p, N')$
+      )))
+    ]
+
+    #subcase[$N equiv cal(P)'[punct("val") V]$][
+      Choose our $cal(P)=epromst("op", x med r med s, M, V, p, cal(P)')$.
+      Our term is therefore a responsive value,
+      of form $cal(P)[punct("val") V]$.
+    ]
+
+    #subcase[$sans("dom") Gamma°, p  "blocks" N$][
+      We derive that the overall term is still blocked as follows:
+
+      #align(center, rule-set(onerule(
+        name: "B-Prom",
+        $sans("dom") Gamma°, p "blocks" N$,
+        $sans("dom") Gamma° "blocks"
+        epromst("op", x med r med s, M, V, p, N)$
+      )))
+
+    ]
+  ]
+
+  #case[TC-Inter][
+    We have
+    #align(center, rule-set(prooftree(
+      rule(
+        name: smallcaps[TC-Inter],
+        $Gamma° tack V: Sigma[sans("op")]$,
+        rule($(1)$, $Gamma° tack M: A bang E, sans("op"): F$),
+        $Gamma° tack einter("op", V, M): A bang E union.sq F$
+      )
+    )))
+    By inductive hypothesis on (1), we have three subcases:
+
+    #subcase[$M ~> N$][
+      We rederive a step via evaluation context
+      $einter("op", V, [.])$ as follows:
+      #align(center, rule-set(onerule(
+        name: "E-Ctx",
+        $M ~> N$,
+        $einter("op", V, M) ~> einter("op", V, N)$
+      )))
+    ]
+
+    #subcase[$M equiv cal(P)[punct("val") W]$][
+      We further subcase on the structure of $cal(P)$:
+      #subcase[$[.]$][
+        Rule #smallcaps[E-Disc] gives us
+        $einter("op", V, punct("val") W) ~> punct("val") W$.
+      ]
+      #subcase[$epromst("op'", x, N, V', p, cal(P))$][
+        If $sans("op") = sans("op'")$, then
+        rule #smallcaps[E-Prom] gives us a step
+        (for an elided substitution $gamma$):
+        $
+          &einter("op", V, epromst("op", x, N, V', p, cal(P)[punct("val") W])) \
+          ~>& elet(p, N[gamma], einter("op", V, cal(P)[punct("val") W]))
+        $
+        If $sans("op") eq.not sans("op'")$, then
+        rule #smallcaps[E-Fwd] also gives us a step:
+
+        $
+          &einter("op", V, epromst("op'", x, N, V', p, cal(P)[punct("val") V])) \
+          ~>& epromst("op'", x, N, V', p, einter("op", V, cal(P)[punct("val") V]))
+        $
+      ]
+    ]
+
+    #subcase[$sans("dom") Gamma° "blocks" M$][
+      By @aesimple-blockdecomp (blocking decomposition),
+      we have that $M equiv cal(F)[N]$ with two further
+      subcases on $N$:
+      #subcase[$N equiv epromst("op'", x, M', W, p, N')$][
+        If $sans("op") = sans("op'")$, then
+        rule #smallcaps[E-Prom] gives us the following
+        (for an elided substitution $gamma$):
+        $
+          &einter("op", V, cal(F)[epromst("op", x, M', W, p, N')]) \
+          ~>& elet(p, M'[gamma], einter("op", V, cal(F)[N']))
+        $
+        If $sans("op") eq.not sans("op'")$, then
+        rule #smallcaps[E-Fwd] gives us:
+        $
+          &einter("op", V, cal(F)[epromst("op'", x, M', W, p, N')]) \
+          ~>& epromst("op'", x, M', W, p, einter("op", V, cal(F)[N']))
+        $
+      ]
+
+      #subcase[$p hourglass N$ for $p in sans("dom") Gamma°$][
+        By @aesimple-waitcomp (waiting composition),
+        we have $p hourglass cal(F)[N]$.
+        We conclude the computation is blocked:
+        #align(center, rule-set(prooftree(
+          rule(
+            name: smallcaps[B-Inter],
+            rule(
+              name: smallcaps[B-Wait],
+              $p in sans("dom") Gamma°$,
+              $p hourglass cal(F)[N]$,
+              $sans("dom") Gamma° "blocks" cal(F)[N]$
+            ),
+            $sans("dom") Gamma° "blocks" einter("op", V, cal(F)[N])$
+          )
+        )))
+      ]
+    ]
+    Thus, in any subcase, the computation either steps
+    or is blocked.
+  ]
+]
+
+More interesting are the alterations to preservation:
+
+#theorem[Preservation][
+  If $Gamma tack M : A bang E$ and $M ~> N$, then $Gamma tack N : A bang E$.
+]
+
+#proof[
+  Again, we work through only those cases which involve our extended
+  promise handlers: the rest are identical to @aesimple-prez.
+
+  #case[$einter("op", V, cal(F)[
+    epromst("op", x med r med s, M, W, p, N)])$\ $
+  ~>elet(p, M[V\/x, V_r\/r, W\/s], einter("op", V, cal(F)[N]))$\
+    (#text(features: (smcp: 0))[where]
+    $V_r = (lambda y.
+      epromst("op", x med r med s, M, y, p, punct("val") p))$][
+    We start with the following,
+    using @aesimple-fdecomp (decomposition) as a derived rule:
+    $
+      (1) = Gamma, x: Sigma[sans("op")],
+      r: S ->^(F') circle C, s: A tack M: circle C bang F'
+    $
+    #align(center, rule-set(
+      prooftree(
+        rule(
+          name: smallcaps[TC-PromRS],
+          rule($(2)$, $Gamma tack W: S$),
+          rule($(3)$, $F' subset.eq.sq F$),
+          $(1)$,
+          rule($(4)$, $Gamma, p: circle C tack N: B bang E, sans("op"): F$),
+          $(5) quad Gamma tack epromst("op", x med r med s, M, W, p, N):
+          B bang E, sans("op"): F$
+        )
+      ),
+      prooftree(
+        rule(
+          name: smallcaps[TC-Inter],
+          rule($(6)$, $Gamma tack V: Sigma[sans("op")]$),
+          rule(
+            name: [@aesimple-fdecomp[]],
+            rule($(7)$, $Gamma tack cal(F): B => A bang E, sans("op"): F$),
+            $(5)$,
+            $Gamma tack cal(F)[epromst("op", x med r med s, M, W, p, N)]:
+              A bang E, sans("op"): F$
+          ),
+          $Gamma tack einter("op", V, cal(F)[
+            epromst("op", x med r med s, M, W, p, N)]):
+          A bang E union.sq F$
+        )
+      )
+    ))
+    - We first derive the type of $V_r$ as follows:
+    #align(center, rule-set(
+      prooftree(
+        rule(name: smallcaps[TV-Lam],
+          rule(name: smallcaps[TV-PromRS],
+            rule(name: smallcaps[TV-Var],
+              $Gamma, y: S tack y: S$
+            ),
+            $F' subset.eq.sq F'$,
+            $(1)$,
+            rule(name: smallcaps[TC-Val],
+              rule(name: smallcaps[TV-Var],
+                $Gamma, y: S, p: circle C tack p: circle C$
+              ),
+              $Gamma, y: S, p: circle C tack punct("val") p:
+              circle C bang F'$
+            ),
+            $Gamma, y: S tack
+            epromst("op", x med r med s, M, y, p, punct("val") p):
+            circle C bang F'$
+          ),
+          pad(top: 0.3em)[$(8) quad Gamma tack V_r: S ->^(F') circle C$]
+        )
+      )
+    ))
+    - By substitution on (1) using (6), (8), and (2),
+      we have (9) $Gamma tack M[V\/x, V_r\/r, W\/s]: circle C bang F'$.
+    - By @aesimple-fplug (plugging) on (4) and (7),
+      we get (10)
+      $Gamma, p: circle C tack cal(F)[N]: A bang E, sans("op"): F$.
+    - Weakening (6) gives us (11)
+      $Gamma, p: circle C tack V: Sigma[sans("op")]$.
+    - From (3) and definitions of $subset.eq.sq$ and $union.sq$,
+      we have (12) $F' subset.eq.sq E union.sq F$.
+    - We derive the conclusion as follows:
+    #align(center, rule-set(
+      prooftree(
+        rule(
+          name: smallcaps[TC-Inter],
+          rule(
+            name: $(11)$,
+            $Gamma, p: circle C tack V: Sigma[sans("op")]$
+          ),
+          rule(
+            name: $(10)$,
+            $Gamma, p: circle C tack cal(F)[N] : A bang E, sans("op"): F$
+          ),
+          $(13) quad Gamma, p: circle C tack einter("op", V, cal(F)[N]):
+          A bang E union.sq F$
+        ),
+      ),
+      prooftree(
+        rule(
+          name: smallcaps[TC-Let],
+          rule(
+            name: smallcaps[TC-Sub],
+            rule(
+              name: $(9)$,
+              $Gamma tack M[V\/x,V_r\/r,W\/s]: circle C bang F'$
+            ),
+            rule(name: $(12)$, $F' subset.eq.sq E union.sq F$),
+            $Gamma tack M[V\/x]: circle C bang E union.sq F$
+          ),
+          $(13)$,
+          $Gamma tack elet(p, M[V\/x, V_r\/r, W\/s],
+          einter("op", V, cal(F)[N])):
+          A bang E union.sq F$
+        )
+      )
+    ))
+  ]
+
+  #case[$einter("op", V, cal(F)[epromst("op'", x, M, W, p, N)])$\ $
+  ~>epromst("op'", x, M, W, p, einter("op", V, cal(F)[N]))$][
+    We start with the following,
+    using @aesimple-fdecomp (decomposition) as a derived rule:
+
+    $
+      (1) = Gamma, x: Sigma[sans("op'")],
+      r: S ->^(F') circle C, s: A tack M: circle C bang F'
+    $
+    #align(center, rule-set(
+      prooftree(
+        rule(
+          name: smallcaps[TC-PromRS],
+          rule($(2)$, $Gamma tack W: S$),
+          rule($(3)$, $F' subset.eq.sq E[sans("op'")]$),
+          $(1)$,
+          rule($(4)$, $Gamma, p: circle C tack N: B bang E, sans("op"): F$),
+          $(5) quad Gamma tack epromst("op", x med r med s, M, W, p, N):
+          B bang E, sans("op"): F$
+        )
+      ),
+      prooftree(
+        rule(
+          name: smallcaps[TC-Inter],
+          rule($(6)$, $Gamma tack V: Sigma[sans("op")]$),
+          rule(
+            name: [@aesimple-fdecomp[]],
+            rule($(7)$, $Gamma tack cal(F): B => A bang E, sans("op"): F$),
+            $(5)$,
+            $Gamma tack cal(F)[epromst("op", x med r med s, M, W, p, N)]:
+              A bang E, sans("op"): F$
+          ),
+          $Gamma tack einter("op", V, cal(F)[
+            epromst("op", x med r med s, M, W, p, N)]):
+          A bang E union.sq F$
+        )
+      )
+    ))
+    - By @aesimple-fplug (plugging) on (4) and (7),
+      alongside weakening on (7),
+      we obtain (8) that
+      $Gamma, p: circle C tack cal(F)[N]: A bang E, sans("op"): F$.
+    - By (3) and definition of $subset.eq.sq$, we have (9)
+      $F' subset.eq.sq (E union.sq F)[sans("op'")]$.
+    - Weakening (6) gives us (10)
+      $Gamma, p: circle C tack V: Sigma[sans("op")]$.
+    - We derive the conclusion as follows:
+    #align(center, rule-set(
+      prooftree(
+        rule(
+          name: smallcaps[TC-Inter],
+          rule(
+            name: $(10)$,
+            $Gamma, p: circle C tack V: Sigma[sans("op")]$
+          ),
+          rule(
+            name: $(8)$,
+            $Gamma, p: circle C tack cal(F)[N]: E, sans("op"): F$
+          ),
+          $(11) quad Gamma, p: circle C tack einter("op", V, cal(F)[N]):
+            A bang E union.sq F$
+        ),
+      ),
+      prooftree(
+        rule(
+          name: smallcaps[TC-PromRS],
+          $(2)$,
+          $(1)$,
+          rule(name: $(9)$,
+            $F' subset.eq.sq (E union.sq F)[sans("op'")] $
+          ),
+          $(11)$,
+          $Gamma tack
+          epromst("op'", x med r med s, M, W, p, einter("op", V, cal(F)[N])):
+          A bang E union.sq F$
+        )
+      )
+    ))
+  ]
+]
+
+== Effect Semantics
+A question from @aehext-rec lingers: how do we know our
+subeffecting relationship is "correct"?
+
+Our proof of type safety does nothing to demonstrate its correctness.
+We could have used any relation (including the universal relation)
+in place of our $subset.eq.sq$ to prove preservation,
+and effect types (unlike term types) play no role in proving progress.
+
+Ahman and Pretnar's work also gives us no hints in this direction.
+Their effect annotations do not _do anything_, so to speak.
+
+We therefore pursue a _semantic notion of effect types_,
+and we seek to show that our syntactic characterization
+is sound with respect to this semantic notion.
+
+=== Why is this necessary?
+
+For a typical effect handler calculus, this issue
+poses no real challenge. A typical progress theorem goes:
+#margin-note[
+  point to syntax explanation
+]
+
+#theorem[
+  If $Gamma tack M : A bang E$, then either
+  $M ~> N$, $M equiv punct("val") V$,
+  or $M equiv cal(E)[punct("perform") sans("op")(V)]$
+  for some $sans("op") in sans("dom")(E)$.
+]
+
+This final disjunctive clause gives us our "link" between
+effect typing and semantics.
+The typing rule for $punct("perform")$ will
+_guarantee_ that $sans("op")$ is in the effect
+type $E$, and an arbitrary subeffecting relationship
+would violate this guarantee, prohibiting us
+from proving progress.
+
+#inline-note[
+  TODO: refine below discussion
+]
+
+A naive solution might attempt to associate operation labels
+with their promise variables in the judgment $Psi "blocks" M$,
+thus letting us compare those operation labels with our effect type.
+Indeed, our judgment "$Psi "blocks" M$"
+is analogous to the syntactic
+form $cal(E)[punct("perform") sans("op")(V)]$,
+but the link between blocking forms
+and effect types is not as obvious.
+Progress is defined on open terms
+(with possible conclusion $sans("dom")(Gamma°) "blocks" M$),
+and in principle, the free variables $p in sans("dom")(Gamma°)$
+are bound by _external_ promise handlers,
+about which our effect type need not say anything.
+
+To illustrate this, consider the open term
+$p: circle A tack punct("await") p: A bang E$,
+which is clearly blocked by ${p}$.
+Now ask: what interrupt must this computation receive
+to be able to progress?
+(_No_ interrupt will do the trick! And, in fact,
+this should be obvious since $E$ can be any effect type,
+including $emptyset$.)
+
+This question never arises with standard effect handlers
+because the operation label is guaranteed
+to be local to the blocking site. When we decouple
+the label and the blocking site, we run into issues.
+
+At this stage, it is easiest to ask what our effect type
+_should mean_. For standard effect handlers,
+the effect type represents the set of unhandled operations:
+if we are blocked at an operation $sans("op")$, we know that
+$sans("op")$ is in the effect type.
+(Conversely, and importantly, if the set is empty then
+we will never get blocked at an operation.)
+
+Analogously, our effect type should represent the set of
+installed promise handlers, _or_ the set of operations which will
+"interrupt" our computation.
+(Our converse is that, if we have an empty effect type,
+then our computation will not change in response to an interrupt.)
+This notion is what we go on to define semantically,
+and then we relate it back to our syntactic effect type.
+
+=== Instrumented Operational Semantics
+
+As a precursor to the bulk of the metatheory,
+we define an _instrumented semantics_ for our language.
+Our goal, in short, is to track specific interrupts
+as they move through a computation.
+
+*Syntax.*
+We tag _all_ interrupts with binary "flags" $phi$:
+$
+  "Flag" phi ::=& natural | arrow.zigzag \
+  "Computations" M ::=& ... | einter("op"^phi, V, M)
+$
+
+Flag $natural$ is the "default" or "internal" flag,
+while $arrow.zigzag$ is the "distinguished" or "external" flag.
+We extend the grammar of evaluation contexts $cal(E)$
+in the obvious way to incorporate flagged interrupts.
+
+We expect that _all_ interrupts in a user-level computation
+have the $natural$ default flag.
+This gives us the following translation,
+from the standard syntax of @aehext to the
+instrumented syntax:
+$
+  trans(einter("op", V, M)) &eq.delta
+  einter("op"^natural, trans(V), trans(M))
+$
+and the homomorphic extension in all other cases.
+
+The translation from the instrumented syntax back to the
+standard syntax consists in "flag erasure",
+which is the homomorphic extension of:
+$
+  trans(einter("op"^phi, V, M)) &eq.delta
+  einter("op", trans(V), trans(M))
+$
+
+*Semantics.*
+For brevity, we start with the handlers of @lambda-ae-simply,
+although the same approach is applicable for
+the extended handlers of @aehext.
+We define a new _flag-instrumented_ step $~>^phi$
+with three key changes from the original rules:
+
++ We extend the handling rule #smallcaps[E-Prom] to
+  track the handled interrupt's flag.
+  Specifically, we have:
+  $
+    &einter("op"^phi, V, cal(F)[
+      eprom("op", x, M, p, N)]) \
+    ~>^phi
+    &elet(p, M[V\/x], einter("op"^phi, V, cal(F)[N]))
+  $
++ Every "axiomatic" rule (aside from #smallcaps[E-Prom])
+  receives the $natural$ flag.
+  For instance, the application rule #smallcaps[E-App] becomes
+  $(lambda x.M) med V ~>^natural M[V\/x]$.
++ The evaluation context rule #smallcaps[E-Ctx] is a congruence
+  with respect to the flag, i.e. we have:
+  #align(center, onerule(
+    name: "E-Ctx",
+    $M ~>^phi N$, pad(top: 0.3em)[$cal(E)[M] ~>^phi cal(E)[N]$]
+  ))
+
+This semantics is the same as our original, in the following sense:
+#theorem[Semantic equivalence][
+  Using the translations defined above:
+  - (Non-instrumented to instrumented.)
+    If $M ~> N$, then $trans(M) ~>^natural trans(N)$.
+  - (Instrumented to non-instrumented.)
+    If $M ~>^phi N$, then $trans(M) ~> trans(N)$.
+]
+
+=== Soundness of Effect Typing
+
+We can now define what it means for a computation to
+be "interruptable":
+
+#definition[Semantic interruption.][
+  Say $sans("op") arrow.zigzag M$,
+  read "$sans("op")$ (semantically) interrupts $M$",
+  iff there exists some step sequence
+  $einter("op"^arrow.zigzag, V, M) attach(~>, t: natural, tr: *) N
+  ~>^arrow.zigzag N'$.
+]
+
+#definition[Semantic effect typing.][
+  Call $theta={overline(sans("op"))}$ a _semantic effect type_.
+  Say $theta arrow.zigzag M$ iff,
+  for all $sans("op") in theta$,
+  $sans("op") arrow.zigzag M$.
+]
+
+In other words, the set of operations which change the behavior of $M$
+is precisely its semantic effect type.
+We crucially relate the syntactic effect type to the semantic one
+via the following theorem:
+
+#theorem[Effect soundness][
+  If $Gamma tack M : A bang E$ and $theta arrow.zigzag M$,
+  then $theta subset.eq sans("dom")(E)$.
+  #margin-note[is soundness the right name?]
+]
+
+#proof[
+  Consider an arbitrary $sans("op") in theta$.
+  We seek to show that $sans("op") in sans("dom")(E)$.
+
+  By the semantic premise, we have that $sans("op") arrow.zigzag M$,
+  i.e. $einter("op"^arrow.zigzag, V, M) attach(~>, t: natural, tr: *) M'
+  ~>^arrow.zigzag M''$. We proceed by induction on the
+  length $n$ of the step sequence $attach(~>, t: natural, tr: *)$.
+
+  #case[$n=0$][
+    We have that $einter("op"^arrow.zigzag, V, M) ~>^arrow.zigzag M''$.
+    - By inspection of the rules which can yield $~>^arrow.zigzag$-steps,
+      this step originates from #smallcaps[E-Ctx]
+      or #smallcaps[E-Prom].
+      - By assumption, there are no $arrow.zigzag$-flagged
+        interrupts in $M$, so #smallcaps[E-Ctx] cannot apply,
+        and we must have a step from #smallcaps[E-Prom].
+    - Therefore, $M$ is of the form $eprom("op", x, M', p, N)$.
+    - By the typing premise, we have the following:
+      #align(center, prooftree(
+        rule(
+          rule(
+            $(1)$,
+            $Gamma, x: Sigma[sans("op")] tack M': circle B bang E[sans("op")]$
+          ),
+          $Gamma, p: circle B tack N : A bang E$,
+          $Gamma tack eprom("op", x, M', p, N): A bang E$
+        )
+      ))
+    - $(1)$ tells us that $sans("op") in sans("dom")(E)$,
+      which is what we wanted to show.
+  ]
+
+  #case[$n > 0$][
+    We have that
+    $einter("op"^arrow.zigzag, V, M) ~>^natural M'''
+    attach(~>, t: natural, tr: *) M' ~>^arrow.zigzag M''$.
+
+    #inline-note[To be continued...]
+  ]
+]
+
+// Sam Notes 17/11
+// - where are shallow interrupts _needed_?
+// - what are sheep interrupts?
+// - fix outbound-asynchrony
+// - implement pre-emptive concurrency (in e.g. OCaml EH)
+// - cambria (jack)?
+// - semantics for await
+//   - bubble-in prompts
+//   - explicit concurrency
+// - combine effect-handlers with one special effect
+//   (nondeterminism?)
+//   - how do you get the interrupting behavior?
+//   -
+
+= Continuations <cont>
+
+= Parallel Fragment <par>
+
+= Asynchrony & Inbound Effects <inbound>
+
+We study the languages and relationships in the following diagram,
+where the arrows represent translations:
+
+#align(center, diagram(
+  node((0,0), $lambda^k_æ$),
+  edge("<..>", [IoC]),
+  node((3,0), $lambda^(arrow.t)_æ$),
+  node((0,2), $lambda^+_"dc"$),
+  edge("<..>", [IoC]),
+  node((3,2), $lambda_"eff"$),
+  edge((0, 2), (0, 0), "..>", [async]),
+  edge((3, 2), (3, 0), "..>", [async], label-side: right),
+
+  node(
+    enclose: ((0, 0), (0, 3)),
+    align(bottom)[Inbound],
+    stroke: gray, inset: 1.75em, corner-radius: 3pt,
   ),
-  onerule(
-    name: "P-Cong",
-    $P equiv P'$,
-    $P' arrow.squiggly Q'$,
-    $Q' equiv Q$,
-    $P arrow.squiggly Q$
-  )
+  node(
+    enclose: ((3, 0), (3, 3)),
+    align(bottom)[Outbound],
+    stroke: gray, inset: 1.75em, corner-radius: 3pt,
+  ),
 ))
 
-and one interesting rule, #smallcaps("P-Broad"),
-for signal broadcast:
+*Languages.* We start with two previously-studied languages:
+- $lambda^k_æ$ is the language of @cont: Ahman and Pretnar's
+  $lambda_æ$ extended with continuations.
+- $lambda_"eff"$ is a simple calculus of ordinary effect handlers.
 
-$
-  punct("run") cal(E)[punct("signal") sans("op")(V)]
-  || punct("run") M_1 || ... || punct("run") M_n\
-  arrow.squiggly
-  punct("run") cal(E)[punct("val") ()]
-  || punct("run") einter("op", V, M_1) || ...
-  || punct("run") einter("op", V, M_n)
-$
+To fill in the other corners of this diagram, we propose the following
+two additional languages:
+- $lambda^+_"dc"$ is a specific generalization of _delimited control_.
+  More precisely, we start with Danvy and Filinski's `shift0`/`reset0`,
+  and add (a) statically labeled `reset`s and (b) reset payloads.
+- $lambda^(arrow.t)_æ$ is the asynchronous calculus of effect handlers.
+  Performing an operation is non-blocking, and their results
+  must be explicitly awaited.
 
-Locally, signalling reduces to the unit value. Globally,
-_every_ other process in the configuration
-receives the signal as an interrupt.
+*Translations: Asynchrony.*
+Two of the translations (from $lambda^+_"dc"$ to $lambda^k_æ$,
+and from $lambda_"eff"$ to $lambda^(arrow.t)_æ$)
+merely introduce some notion of _asynchrony_ to their source languages.
+In either case, some construct
+(respectively, handling or performing an operation)
+becomes _non-blocking_ by default,
+and an $punct("await")$ construct is introduced
+to explicitly block and retrieve the value of a non-blocking computation.
 
-Note that reduction ought _not_ occur under parallel composition, i.e.
-we do _not_ have the following rule:
+The asynchronous calculi are _more expressive_ than their synchronous
+counterparts.
+The diagram's arrows denote that there are
+macro-translations from the synchronous calculi
+to their asynchronous extensions, but not vice-versa.
+(In an asynchronous calculus, we simulate a synchronous one
+by immediately awaiting the result of a non-blocking construct.)
 
-#align(center, rule-set(
-  onerule(
-    name: "P-Par*",
-    $P arrow.squiggly P'$,
-    $P || Q arrow.squiggly P' || Q$
-  ),
-))
+*Handler Terminology.*
+We identify and distinguish two properties of handlers
+which happen to coincide in standard effect handler calculi
+(e.g. $lambda_"eff"$), but which we will use distinctly:
+- Handlers _carry an additional computation_ $M$ as a subterm.
+  When the handler "activates" (in an informal sense), $M$ is run.
+- Handlers _delimit_ their continuation computation $N$.
+  They endow this computation with extra semantic capabilites,
+  and (specifically for deep handlers),
+  insofar as they "move" through a computation,
+  they move _inwards_.
+We use the name "handler" to refer specifically to the _former_ property
+above, that of computation-carrying.
+We consider the semantics of handlers separately,
+and qualify the names of such constructs appropriately.
 
-This is because we want to ensure broadcast is _global_.
-If we admitted the above, we would be admitting _partial_ broadcasts.
-Note that we can still evaluate any single process by moving it to
-the leftmost position via structural congruence.
+We have an analogous distinction for effects/operations:
+- Effects _carry a value_ as a subterm.
+  When the operation "activates", this value is bound
+  in some other computation.
+- Effects _shift_ through their enclosing computation,
+  i.e. they move _outwards_.
+We likewise use the name "effect" to refer specifically
+to the property of value-carrying,
+and consider/qualify their semantics separately.
 
-*Preciseness.*
-To be precise about broadcast (for those who take issue with
-the use of ellipses), we might instead define the following rule:
-$
-  sans("run") cal(E)[arrow.t sans("op")(V)] || P
-  arrow.squiggly
-  sans("run") cal(E)[sans("val") ()] || arrow.b sans("op")(V, P)
-  #h(1em) #smallcaps("P-Broad*")
-$
-where $arrow.b sans("op")(V, P)$ is defined structurally on processes
-as follows:
-$
-  arrow.b sans("op")(V, sans("run") M)
-  &eq.delta sans("run") arrow.b sans("op")(V, M) \
-  arrow.b sans("op")(V, P || Q)
-  &eq.delta arrow.b sans("op")(V, P) || arrow.b sans("op")(V, Q)
-$
+For an example of where these distinctions matter:
+in Ahman and Pretnar's paper, they call their $punct("promise")$
+constructs "interrupt handlers," but are careful to explain that
+$punct("promise")$s "behave like algebraic _operation calls_."
+Under our terminology, $punct("promise")$s would rightly be called
+handlers.
 
-(If we treat the equalities above as rewrite rules, this definition implements
-the same "bubbling-down" behavior of the original calculus.)
+*Outbound vs. Inbound.*
+The distinction drawn above leaves the question:
+how should we distinguish the semantic behavior of effects and handlers?
+To do so, we qualify the effect behavior
+as either _outbound_ or _inbound_. The handler behavior is implicitly
+dual.
 
-=== Reinstallable Stateful Interrupt Handlers
+_Outbound_ effects behave like "standard" operations:
+they bubble _outwards_ from inside a computation
+to meet a delimiting handler.
+_Inbound_ effects, conversely, behave like delimiters:
+semantically, handlers bubble outwards to meet them.
 
-To implement the examples in the original paper,
-we must extend interrupt handlers with the ability to _reinstall themselves_,
-and to carry _state_ across reinstalls.
-This extension carries over well to our streamlined semantics.
+In the diagram, the left-hand languages
+(most notably $lambda^k_æ$) use inbound effects.
+The right-hand languages (most notably $lambda_"eff"$)
+use outbound effects.
 
-$
-  "Computations" M, N &::= ... | epromst("op", x med r med s, M, V, p, N) \
-  "Evalutation Contexts" cal(E) &::= ...
-  | epromst("op", x med r med s, M, V, p, cal(E)) \
-$
+*Inversion of Control.*
+Inbound and outbound effects are _equally expressive_.
+The diagram's arrows denote that there exist macro-translations
+from an inbound calculus (synchronous or asynchronous)
+to its outbound counterpart _and vice-versa_.
+We refer to these translations as _inversions of control_ (IoC)
+because they _invert_ whether the inbound or outbound construct
+"gains control" (executes a subcomputation) after
+reacting with an effect.
 
-In the promise clause $sans("op") x med r med s
-mapsto M$, $x$ is bound to the interrupt payload as before,
-$r$ is a function that _reinstalls_ the handler
-(and immediately returns the resulting promise variable),
-and $s$ is the current state value.
-An initial state value $V$ is provided to
-the promise handler in
-$epromst("op", x med r med s, M, V, p, N)$,
-The reinstall function takes an argument $y$
-which becomes the new state value.
+These translations are _not_, however, abstraction-preserving,
+and the reason concerns the fundamental difference between
+inbound and outbound effects. For instance, for outbound effects,
+the surrounding context gains control after an operation is performed:
+and that context gets to _choose_ whether to yield control back
+to the operation, or throw it away, or yield multiple times, etc.
+Our translation relies on _cooperation_
+between effects and their handlers,
+and so abstraction is only preserved for translations of
+_pure_ computations (including those which may use effects internally).
 
-The (deep) step rule is given as follows:
+= Inbound Effects are Delimited Control <dc>
 
-$
-  &einter("op", W, cal(E)[epromst("op", x med r med s, M, V, p, N)])
-  &#smallcaps("E-PromRS")\
-  arrow.squiggly
-  &elet(p, M[W\/x, (lambda y.epromst("op", x med r med s, M, y, p, sans("val") p))\/r, V\/s] \ &,
-  einter("op", W, cal(E)[N]))
-  &("where" sans("op") in.not cal(E)) \
-$
+= Non-Deterministic Concurrency <ndc>
 
-=== Examples
+= Peeling Back the Layers
 
-*Non-Confluence*. Ahman and Pretnar note two distinct sources of
-non-confluence in their calculus.
-The first occurs in the following term:
-$
-  einter("op", V,
-    eprom("op", x,
-      (eprom("op"'med, y, M, q, punct("await") q)),
-      p, N))
-$
-
-Say $N arrow.squiggly N'$ for some $N'$. Before handling
-the interrupt, we can reduce $N$ by choosing to apply
-#smallcaps("E-Ctx")
-for $cal(E)=  einter("op", V, eprom("op", x, ..., p, [.]))$,
-leading to the following sequence:
-
-$
-  &einter("op", V,
-    eprom("op", x,
-      (eprom("op"'med, y, M, q, punct("await") q)),
-      p, N)) \
-  arrow.squiggly
-  &einter("op", V,
-    eprom("op", x,
-      (eprom("op"'med, y, M, q, punct("await") q)),
-      p, N')) \
-  arrow.squiggly
-  &elet(p, (eprom("op"'med, y, M[V\/x], q, punct("await") q)),
-  einter("op", V, N')) \
-$
-
-The final computation above cannot reduce further: we are blocked
-until receiving $sans("op")'$.
-
-Alternatively, we may immediately handle the interrupt, as in the
-sequence below:
-
-$
-  &einter("op", V,
-    eprom("op", x,
-      (eprom("op"'med, y, M, q, punct("await") q)),
-      p, N)) \
-  arrow.squiggly
-  &elet(p, (eprom("op"'med, y, M[V\/x], q, punct("await") q)),
-  einter("op", V, N)) \
-$
-
-This term is _also_ blocked until receiving $sans("op")'$,
-but notably cannot reduce $N$ to $N'$.
-
-The second source of non-confluence is shown by the following
-configuration:
-
-$
-  punct("run") (einter("op", V,
-    (eprom("op", x, punct("signal") sans("op"')(V'), p,
-      punct("signal") sans("op"'')(V'')
-    ))
-  )) || punct("run") M
-$
-
-If we first choose to evaluate under the promise handler, we
-reduce as follows:
-
-$
-  &punct("run") (einter("op", V,
-    (eprom("op", x, punct("signal") sans("op"')(V'), p,
-      punct("signal") sans("op"'')(V'')
-    ))
-  )) || punct("run") M \
-  arrow.squiggly
-    &punct("run") (einter("op", V,
-    (eprom("op", x, punct("signal") sans("op"')(V'), p,
-      punct("val") ()
-    ))
-  )) \
-  &|| punct("run") (einter("op"'', V'', M)) \
-  arrow.squiggly
-  &punct("run") (
-    elet(p, punct("signal") sans("op"')(V'[V\/x]),
-      punct("val") ()
-    )
-  ) || punct("run") (einter("op"'', V'', M)) \
-  arrow.squiggly
-  &punct("run") punct("val") ()
-  || punct("run") (einter("op"', V'[V\/x], (einter("op"'', V'', M)))) \
-$
-
-If we instead first handle the promise, we get the following:
-$
-  &punct("run") (einter("op", V,
-    (eprom("op", x, punct("signal") sans("op"')(V'), p,
-      punct("signal") sans("op"'')(V'')
-    ))
-  )) || punct("run") M \
-  arrow.squiggly^2
-  &punct("run")
-    elet(p, punct("signal") sans("op"')(V'[V\/x]),
-      punct("signal") sans("op"'')(V'')
-    ) || punct("run") M \
-  arrow.squiggly^2
-  &punct("run") punct("signal") sans("op"'')(V'')
-    || einter("op"', V'[V\/x], punct("run") M) \
-  arrow.squiggly
-  &punct("run val") ()
-    || punct("run") (einter("op"'', V'', (einter("op"', V'[V\/x], M))))
-$
-
-Both of these sources of non-confuence have to do with the
-_interrupting nature of interrupts_.
-(I hypothesize that) we could remove the non-confluence by
-stipulating that interrupts must _immediately react_
-with any present handlers, and be discarded otherwise.
-(The converse solution— delaying handling until the continuation is blocked— defeats the point of interrupts.)
-Whether we _want_ to do this is questionable.
+Starting with Ahman and Pretnar's asynchronous effects,
+we progressively strip away inessential features to reach
+the core operational insight _beyond_ asynchrony: the _inversion of effect flow_.
 
 == The Sequential Fragment <async-inbound>
 
@@ -1901,7 +2381,7 @@ We extend the language syntax as follows:
 $
   "Values" V, W &::= ... | grey(alpha) \
   "Computations" M, N &::= ... | punct("spawn")(M) | punct("signal") sans("op")(V) punct("to") W \
-  grey("Processes" med P\, Q) &::= alpha angle(M) | P || Q | nu alpha. P\
+  grey("Processes" med P\, Q) &::= alpha angle(M) | P || Q | nu alpha. P \
   "Process IDs" alpha, beta &in sans("PID") \
 $
 
