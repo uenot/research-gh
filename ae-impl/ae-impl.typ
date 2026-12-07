@@ -30,6 +30,11 @@
 #let case(title, body) = _case-block([*Case*], smallcaps(title), body)
 #let subcase(title, body) = _case-block([_Subcase_], title, body, bar: luma(180))
 
+// theorem level limits
+#let theorem = theorem.with(base-level: 2)
+#let lemma = lemma.with(base-level: 2)
+#let definition = definition.with(base-level: 2)
+
 // math macros
 #let angle(x) = $chevron.l #x chevron.r$
 #let onerule(..args) = {
@@ -527,11 +532,6 @@ restricts the cases where a variable can occur.
     or $V equiv x$ for some $x in sans("dom") Gamma°$.
 ] <aesimple-canon>
 
-#inline-note[
-  TODO: subeffecting-respecting inversion lemma,
-  since rules are not strictly syntax-directed
-]
-
 *Progress.*
 With our result forms and canonical forms lemma,
 we are now prepared to state and prove progress.
@@ -545,7 +545,7 @@ because of the $punct("promise")$ evaluation-context case.
 ] <aesimple-prog>
 
 #proof[
-  By induction on the typing derivation, as usual.
+  By induction on the  typing derivation, as usual.
 
   #case[TC-Val][
     We have
@@ -780,7 +780,36 @@ because of the $punct("promise")$ evaluation-context case.
   ]
 ]
 
-*Context Typing*. To prove preservation, it is first helpful
+*Inversion.*
+We now begin building towards preservation.
+Since our rules are _not_ syntax-directed (due to rule #smallcaps[TC-Sub]),
+we also require a (slightly) non-standard inversion lemma on computations
+which takes into account the subeffecting which may result
+from applications of #smallcaps[TC-Sub].
+
+#lemma[Computation inversion][
+  #set enum(numbering: "a)")
+  If $Gamma tack M_0: A bang E$, then:
+  + if $M_0 equiv punct("val") V$, then $Gamma tack V: A$.
+  + if $M_0 equiv elet(x, M, N)$,
+    then $Gamma tack M: B bang F$ and $Gamma, x: B tack N: A bang F$
+    for some $B$ and $F subset.eq.sq E$.
+  + if $M_0 equiv V med W$,
+    then $Gamma tack V : B ->^F A$ and $Gamma tack W : B$
+    for some $B$ and $F subset.eq.sq E$.
+  + if $M_0 equiv punct("await") V$,
+    then $Gamma tack V: circle A$.
+  + if $M_0 equiv einter("op", V, M)$,
+    then $Gamma tack V: Sigma[sans("op")]$
+    and $Gamma tack M: A bang E', sans("op"): F$
+    for some $E', F$ with $E' union.sq F subset.eq.sq E$.
+  + if $M_0 equiv eprom("op", x, M, p, N)$,
+    then $Gamma, x: Sigma[sans("op")] tack M: circle B bang F[sans("op")]$
+    and $Gamma, p: circle B tack N : A bang F$
+    for some $B$ and $F subset.eq.sq E$.
+]<aesimple-inv>
+
+*Context Typing*. It is helpful
 to define typing judgments for our various contexts.
 Since promise contexts $cal(P)$ and pure contexts $cal(F)$
 are _subsets_ of evaluation contexts $cal(E)$,
@@ -798,6 +827,12 @@ The rules are as follows:
     $Gamma tack [.] : A bang E => A bang E tack.l emptyset$
   ),
   onerule(
+    name: "TE-Sub",
+    $Gamma tack [.] : A bang E => B bang F tack.l Gamma°$,
+    $F subset.eq.sq G$,
+    $Gamma tack [.] : A bang E => B bang G tack.l Gamma°$
+  ),
+  onerule(
     name: "TE-Let",
     $Gamma tack cal(E) : A bang E => B bang F tack.l Gamma°$,
     $Gamma, x: B tack N: C bang F$,
@@ -806,9 +841,9 @@ The rules are as follows:
   onerule(
     name: "TE-Inter",
     $Gamma tack V: Sigma[sans("op")]$,
-    $Gamma tack cal(E): A bang E => B bang (F, sans("op"): F') tack.l Gamma° $,
+    $Gamma tack cal(E): A bang E => B bang F, sans("op"): G tack.l Gamma° $,
     $Gamma tack einter("op", V, cal(E)):
-    A bang E => B bang (F union.sq F') tack.l Gamma°$
+    A bang E => B bang (F union.sq G) tack.l Gamma°$
   ),
   onerule(
     name: "TE-Prom",
@@ -816,8 +851,27 @@ The rules are as follows:
     $Gamma, p: circle C tack cal(E): A bang E => B bang F tack.l Gamma°$,
     $Gamma tack eprom("op", x, M, p, cal(E)) :
     A bang E => B bang F tack.l Gamma°, p: circle C$
-  )
+  ),
 ))
+
+// #lemma[Context inversion][
+//   If $Gamma tack cal(E) : A bang E => B bang F tack.l Gamma°$, then:
+//   #set enum(numbering: "a)")
+//   + if $cal(E) equiv [.]$, then $E subset.eq.sq F$ and $A = B$
+//     and $Gamma° = emptyset$.
+//   + if $cal(E) equiv elet(x, cal(E)', N)$, then $G subset.eq.sq F$ and
+//     - $Gamma tack cal(E)': A bang E => C bang G tack.l Gamma°$ and
+//     - $Gamma, x: C tack N: B bang G$.
+//   + if $cal(E) equiv einter("op", V, cal(E)')$, then
+//     $E' union.sq F' subset.eq.sq F$ and
+//     - $Gamma tack V: Sigma[sans("op")]$ and
+//     - $Gamma tack cal(E)': A bang E => C bang E', sans("op"): F' tack.l Gamma°$
+//   + if $cal(E) equiv eprom("op", x, N, p, cal(E)')$, then $G subset.eq.sq F$
+//     and $Gamma° = Gamma°', p: circle C$ and
+//     - $Gamma, p: circle C tack cal(E)': A bang E => B bang G tack.l Gamma°'$
+//       and
+//     - $Gamma, x: Sigma[sans("op")] tack N: circle C bang G$.
+// ]
 
 The rules are designed to satisfy the following "plugging lemma",
 which also ought to serve as the reading of the context typing judgment.
@@ -828,11 +882,11 @@ which also ought to serve as the reading of the context typing judgment.
   then $Gamma tack cal(E)[M]: B bang F$.
 ] <aesimple-eplug>
 
-We also have the usual decomposition lemma:
+We also have a decomposition lemma:
 
 #lemma[Evaluation context decomposition][
-  If $Gamma tack cal(E)[M]: B bang F$,
-  then there exist some $A$, $E$, and $Gamma°$ such that
+  If $Gamma tack cal(E)[M]: B bang G$,
+  then there exist some $A$, $Gamma°$, $E$, and $F subset.eq.sq G$ such that
   $Gamma tack cal(E): A bang E => B bang F tack.l Gamma°$
   and $Gamma, Gamma° tack M: A bang E$.
 ] <aesimple-edecomp>
@@ -843,48 +897,50 @@ For promise contexts, we have the following:
 
 #lemma[Promise context typing][
   If $Gamma tack cal(P) : A bang E => B bang F tack.l Gamma°$,
-  then $A equiv B$ and $E equiv F$.
+  then $A equiv B$ and $E subset.eq.sq F$.
 ]
 
 We thus write $Gamma tack cal(P) : E tack.l Gamma°$
-to abbreviate $Gamma tack cal(P) : A bang E => A bang E tack.l Gamma°$.
+to abbreviate $Gamma tack cal(P) : A bang F => A bang E tack.l Gamma°$.
 We have the expected decomposition
 and plugging lemmas as corollaries of
 @aesimple-edecomp and @aesimple-eplug, respectively:
 
 #lemma[Promise context decomposition][
-  If $Gamma tack cal(P)[M]: A bang E$,
-  then there exists some $Gamma°$ such that
+  If $Gamma tack cal(P)[M]: A bang F$,
+  then there exist some $Gamma°$ and $E subset.eq.sq F$ such that
   $Gamma tack cal(P): E tack.l Gamma°$
-  and $Gamma, Gamma° tack M: A bang E$.
+  and $Gamma, Gamma° tack M: A bang F$.
 ] <aesimple-pdecomp>
 
 #lemma[Promise context plugging][
   If $Gamma tack cal(P) : E tack.l Gamma°$
-  and $Gamma, Gamma° tack M: A bang E$,
-  then $Gamma tack cal(P)[M]: A bang E$.
+  and $Gamma, Gamma° tack M: A bang F$
+  and $E subset.eq.sq F$,
+  then $Gamma tack cal(P)[M]: A bang F$.
 ] <aesimple-pplug>
 
 We have similar lemmas for pure contexts:
 #lemma[Pure context typing][
   If $Gamma tack cal(F) : A bang E => B bang F tack.l Gamma°$,
-  then $E equiv F$ and $Gamma° equiv emptyset$.
+  then $Gamma° equiv emptyset$ and $E subset.eq.sq F$.
 ]
 
 We write $Gamma tack cal(F): A => B bang E$
-to abbreviate $Gamma tack cal(F) : A bang E => B bang E tack.l emptyset$.
+to abbreviate $Gamma tack cal(F) : A bang F => B bang E tack.l emptyset$.
 
 #lemma[Pure context decomposition][
-  If $Gamma tack cal(F)[M]: B bang E$,
-  then there exists some $A$ such that
-  $Gamma tack cal(F): A => B bang E$
+  If $Gamma tack cal(F)[M]: B bang F$,
+  then there exist some $A$ and $E subset.eq.sq F$ such that
+  $Gamma tack cal(F): A => B bang F$
   and $Gamma tack M: A bang E$.
 ] <aesimple-fdecomp>
 
 #lemma[Pure context plugging][
-  If $Gamma tack cal(F): A => B bang E$
-  and $Gamma tack M: A bang E$,
-  then $Gamma tack cal(F)[M]: B bang E$.
+  If $Gamma tack cal(F): A => B bang F$
+  and $Gamma tack M: A bang E$
+  and $E subset.eq.sq F$,
+  then $Gamma tack cal(F)[M]: B bang F$.
 ] <aesimple-fplug>
 
 *Preservation*.
@@ -897,67 +953,83 @@ We are now ready to state and prove preservation:
 #proof[
   By induction on the derivation of $M ~> N$, as usual.
 
-
   #case[$cal(E)[M] ~> cal(E)[N]$][
     - We are given (1) that $M ~> N$.
     - By @aesimple-edecomp (decomposition) on the typing premise,
-      we have some $A$, $E$, and $Gamma°$ such that
-      (2) $Gamma tack cal(E): B bang F => A bang E tack.l Gamma°$
-      and (3) $Gamma, Gamma° tack M: B bang F$.
+      we have some $B$, $F$, and $Gamma°$ such that
+      (2) $Gamma tack cal(E): B bang F => A bang E tack.l Gamma°$,
+      and (3) $Gamma, Gamma° tack M: B bang F$
     - By inductive hypothesis on (1) and (3),
       we get (4) that $Gamma, Gamma° tack N: B bang F$.
     - By @aesimple-eplug (plugging) on (2) and (4),
       we get that $Gamma tack cal(E)[N]: A bang E$
       and we are done.
-
   ]
 
   #case[$elet(x, cal(P)[punct("val") V], M) ~> cal(P)[M[V\/x]]$][
     We start with the following,
-    using @aesimple-pdecomp (decomposition) on $cal(P)[punct("val") V]$:
+    using @aesimple-inv (inversion)
+    and @aesimple-pdecomp (decomposition),
+    and with some $F, G$ such that $G subset.eq.sq F subset.eq.sq E$:
     #align(center, rule-set(
       prooftree(
         rule(
-          name: smallcaps[TC-Let],
+          name: [@aesimple-inv[](b)],
           rule(
             name: [@aesimple-pdecomp[]],
-            rule($(1)$, $Gamma tack cal(P): E tack.l Gamma°$),
+            rule($(1)$, $Gamma tack cal(P): G tack.l Gamma°$),
             rule(
+              name: [@aesimple-inv[](a)],
               rule($(2)$, $Gamma, Gamma° tack V: A$),
-              $Gamma, Gamma° tack punct("val") V: A bang E$
+              $Gamma, Gamma° tack punct("val") V: A bang F$
             ),
-            $Gamma tack cal(P)[punct("val") V] : A bang E$
+            $Gamma tack cal(P)[punct("val") V] : A bang F$
           ),
-          rule($(3)$, $Gamma, x: A tack M : B bang E$),
+          rule($(3)$, $Gamma, x: A tack M : B bang F$),
           $Gamma tack elet(x, cal(P)[punct("val") V], M) : B bang E$
         )
       )
     ))
     - By substitution & weakening on (2) and (3),
       we get (4) that
-      $Gamma, Gamma° tack M[V\/x]: B bang E$.
-    - By @aesimple-pplug (plugging) on (1) and (4),
-      we get that $Gamma tack cal(P)[M[V\/x]]: B bang E$
-      and we are done.
+      $Gamma, Gamma° tack M[V\/x]: B bang F$.
+    - By @aesimple-pplug (plugging) on (1) and (4)
+      and the fact that $G subset.eq.sq F$,
+      we get (5) that $Gamma tack cal(P)[M[V\/x]]: B bang F$.
+    - We conclude via the fact that $F subset.eq.sq E$:
+      #align(center, prooftree(rule(
+        name: smallcaps[TC-Sub],
+        rule($(5)$, $Gamma tack cal(P)[M[V\/x]]: B bang F$),
+        $F subset.eq.sq E$,
+        $Gamma tack cal(P)[M[V\/x]]: B bang E$
+      )))
   ]
 
   #case[$(lambda x.M) med V ~> M[V\/x]$][
-    We start with:
+    We start with the following, using @aesimple-inv(c) (app-inversion):
     #align(center, rule-set(
       prooftree(
         rule(
-          name: smallcaps[TC-App],
+          name: smallcaps[@aesimple-inv[](c)],
           rule(
             name: smallcaps[TV-Lam],
-            rule($(1)$, $Gamma, x : B tack M: A bang E$),
-            pad(top: 0.3em)[$Gamma tack lambda x.M: B ->^E A$]
+            rule($(1)$, $Gamma, x : B tack M: A bang F$),
+            pad(top: 0.3em)[$Gamma tack lambda x.M: B ->^F A$]
           ),
           rule($(2)$, $Gamma tack V : B$),
+          rule($(3)$, $F subset.eq.sq E$),
           $Gamma tack (lambda x.M) med V: A bang E$
         )
       )
     ))
-    The conclusion follows from substitution on (1) and (2).
+    - By substitution on (1) and (2), we get (4) $Gamma tack M[V\/x]: A bang F$.
+    - We conclude as follows:
+      #align(center, prooftree(rule(
+        name: smallcaps[TC-Sub],
+        rule($(4)$, $Gamma tack M[V\/x]: B bang F$),
+        rule($(3)$, $F subset.eq.sq E$),
+        $Gamma tack cal(P)[M[V\/x]]: B bang E$
+      )))
   ]
 
   #case[$punct("await now") V ~> punct("val") V$][
@@ -967,7 +1039,7 @@ We are now ready to state and prove preservation:
     #align(center, rule-set(
       prooftree(
         rule(
-          name: smallcaps[TC-Await],
+          name: [@aesimple-inv[](d)],
           rule(
             name: smallcaps[TV-Now],
             rule($(1)$, $Gamma tack V : A$),
@@ -986,76 +1058,94 @@ We are now ready to state and prove preservation:
 
   #case[$einter("op", V, cal(F)[eprom("op", x, M, p, N)])$\ $
   ~>elet(p, M[V\/x], einter("op", V, cal(F)[N]))$][
-    We start with the following,
-    using @aesimple-fdecomp (decomposition) as a derived rule:
+    We start with the following:
+
+    $
+      (1) F union.sq G subset.eq.sq E quad (2) E' subset.eq.sq F, sans("op"): G
+      quad (3) F' subset.eq.sq E'
+    $
 
     #align(center, rule-set(
       prooftree(
         rule(
-          name: smallcaps[TC-Prom],
-          rule($(1)$, $Gamma, x: Sigma[sans("op")] tack M: circle C bang F$),
-          rule($(2)$, $Gamma, p: circle C tack N: B bang E, sans("op"): F$),
-          $(3) quad Gamma tack eprom("op", x, M, p, N):
-          B bang E, sans("op"): F$
+          name: [@aesimple-inv[](f)],
+          rule($(4)$, $Gamma, x: Sigma[sans("op")] tack
+            M: circle C bang F'[sans("op")]$),
+          rule($(5)$, $Gamma, p: circle C tack N: B bang F'$),
+          $(3)$,
+          $(6) quad Gamma tack eprom("op", x, M, p, N):
+          B bang E'$
         )
       ),
       prooftree(
         rule(
-          name: smallcaps[TC-Inter],
-          rule($(4)$, $Gamma tack V: Sigma[sans("op")]$),
+          name: [@aesimple-inv[](e)],
+          rule($(7)$, $Gamma tack V: Sigma[sans("op")]$),
           rule(
             name: [@aesimple-fdecomp[]],
-            rule($(5)$, $Gamma tack cal(F): B => A bang E, sans("op"): F$),
-            $(3)$,
+            rule($(8)$, $Gamma tack cal(F): B => A bang F, sans("op"): G$),
+            $(6)$,
+            $(2)$,
             $Gamma tack cal(F)[eprom("op", x, M, p, N)]:
-              A bang E, sans("op"): F$
+              A bang F, sans("op"): G$
           ),
+          $(1)$,
           $Gamma tack einter("op", V, cal(F)[eprom("op", x, M, p, N)]):
-          A bang E union.sq F$
+          A bang E$
         )
       )
     ))
-    - By substitution on (1) and (4),
-      we have (6) $Gamma tack M[V\/x]: circle C bang F$.
-    - By @aesimple-fplug (plugging) on (5) and (2),
-      alongside weakening on (5),
-      we obtain (7) that
-      $Gamma, p: circle C tack cal(F)[N]: A bang E, sans("op"): F$.
-    - Weakening (4) gives us (8)
+    - By substitution on (4) and (7),
+      we have (9) $Gamma tack M[V\/x]: circle C bang F'[sans("op")]$.
+    - We want to apply @aesimple-fplug (plugging) to (5) and (8):
+      - Weakening (8) gets us
+        $Gamma, p: circle C tack cal(F): B => A bang F, sans("op"): G$.
+      - (2) and (3) tell us that $F' subset.eq.sq F, sans("op"): G$.
+      - We can now apply @aesimple-fplug to get (10) that
+        $Gamma, p: circle C tack cal(F)[N]: A bang F, sans("op"): G$.
+    - Weakening (7) gives us (11) that
       $Gamma, p: circle C tack V: Sigma[sans("op")]$.
-    - By definition, we have (9) $F subset.eq.sq E union.sq F$.
+    - By (2), (3), and various properties of $subset.eq.sq$,
+      we have (12) $F'[sans("op")] subset.eq.sq F union.sq G$.
     - We derive the conclusion as follows:
     #align(center, rule-set(
       prooftree(
         rule(
           name: smallcaps[TC-Inter],
           rule(
-            name: $(8)$,
+            name: $(11)$,
             $Gamma, p: circle C tack V: Sigma[sans("op")]$
           ),
           rule(
-            name: $(7)$,
-            $Gamma, p: circle C tack cal(F)[N] : A bang E, sans("op"): F$
+            name: $(10)$,
+            $Gamma, p: circle C tack cal(F)[N] : A bang F, sans("op"): G$
           ),
-          $(10) quad Gamma, p: circle C tack einter("op", V, cal(F)[N]):
-          A bang E union.sq F$
+          $(13) quad Gamma, p: circle C tack einter("op", V, cal(F)[N]):
+          A bang F union.sq G$
         ),
       ),
-      prooftree(
-        rule(
-          name: smallcaps[TC-Let],
-          rule(
-            name: smallcaps[TC-Sub],
+      scale(90%, reflow: true,
+        prooftree(
+          rule(name: smallcaps[TC-Sub],
             rule(
-              name: $(6)$,
-              $Gamma tack M[V\/x]: circle C bang F$
+              name: smallcaps[TC-Let],
+              rule(
+                name: smallcaps[TC-Sub],
+                rule(
+                  name: $(9)$,
+                  $Gamma tack M[V\/x]: circle C bang F'[sans("op")]$
+                ),
+                rule(name: $(12)$, $F'[sans("op")] subset.eq.sq F union.sq G$),
+                $Gamma tack M[V\/x]: circle C bang F union.sq G$
+              ),
+              $(13)$,
+              $Gamma tack elet(p, M[V\/x], einter("op", V, cal(F)[N])):
+              A bang F union.sq G$
             ),
-            rule(name: $(9)$, $F subset.eq.sq E union.sq F$),
-            $Gamma tack M[V\/x]: circle C bang E union.sq F$
-          ),
-          $(10)$,
-          $Gamma tack elet(p, M[V\/x], einter("op", V, cal(F)[N])):
-          A bang E union.sq F$
+            rule(name: $(1)$, $F union.sq G subset.eq.sq E$),
+            $Gamma tack elet(p, M[V\/x], einter("op", V, cal(F)[N])):
+            A bang E$
+          )
         )
       )
     ))
@@ -1063,42 +1153,53 @@ We are now ready to state and prove preservation:
 
   #case[$einter("op", V, cal(F)[eprom("op'", x, M, p, N)])$\ $
   ~>eprom("op'", x, M, p, einter("op", V, cal(F)[N]))$][
-    We start with the following,
-    using @aesimple-fdecomp (decomposition) as a derived rule:
+    We start with the following:
+
+    $
+      (1) F union.sq G subset.eq.sq E quad (2) E' subset.eq.sq F, sans("op"): G
+      quad (3) F' subset.eq.sq E'
+    $
 
     #align(center, rule-set(
       prooftree(
         rule(
-          name: smallcaps[TC-Prom],
-          rule($(1)$, $Gamma, x: Sigma[sans("op'")] tack M: circle C bang E[sans("op'")]$),
-          rule($(2)$, $Gamma, p: circle C tack N: B bang E, sans("op"): F$),
-          $(3) quad Gamma tack eprom("op'", x, M, p, N):
-          B bang E, sans("op"): F$
+          name: [@aesimple-inv[](f)],
+          rule($(4)$, $Gamma, x: Sigma[sans("op'")] tack
+            M: circle C bang F'[sans("op'")]$),
+          rule($(5)$, $Gamma, p: circle C tack N: B bang F'$),
+          $(3)$,
+          $(6) quad Gamma tack eprom("op'", x, M, p, N):
+          B bang E'$
         )
       ),
       prooftree(
         rule(
-          name: smallcaps[TC-Inter],
-          rule($(4)$, $Gamma tack V: Sigma[sans("op")]$),
+          name: [@aesimple-inv[](e)],
+          rule($(7)$, $Gamma tack V: Sigma[sans("op")]$),
           rule(
             name: [@aesimple-fdecomp[]],
-            rule($(5)$, $Gamma tack cal(F): B => A bang E, sans("op"): F$),
-            $(3)$,
+            rule($(8)$, $Gamma tack cal(F): B => A bang F, sans("op"): G$),
+            $(6)$,
+            $(2)$,
             $Gamma tack cal(F)[eprom("op'", x, M, p, N)]:
-              A bang E, sans("op"): F$
+              A bang F, sans("op"): G$
           ),
+          $(1)$,
           $Gamma tack einter("op", V, cal(F)[eprom("op'", x, M, p, N)]):
-          A bang E union.sq F$
+          A bang E$
         )
       )
     ))
-    - By @aesimple-fplug (plugging) on (5) and (2),
-      alongside weakening on (5),
-      we obtain (6) that
-      $Gamma, p: circle C tack cal(F)[N]: A bang E, sans("op"): F$.
-    - By definition, (7)
-      $E[sans("op'")] subset.eq.sq (E union.sq F)[sans("op'")]$.
-    - Weakening (4) gives us (8)
+
+    - We want to apply @aesimple-fplug (plugging) to (5) and (8):
+      - Weakening (8) gets us
+        $Gamma, p: circle C tack cal(F): B => A bang F, sans("op"): G$.
+      - (2) and (3) tell us that $F' subset.eq.sq F, sans("op"): G$.
+      - We can now apply @aesimple-fplug to get (9) that
+        $Gamma, p: circle C tack cal(F)[N]: A bang F, sans("op"): G$.
+    - By (2), (3), and various properties of $subset.eq.sq$, we have (10) that
+      $F'[sans("op'")] subset.eq.sq (F union.sq G)[sans("op'")]$.
+    - Weakening (7) gives us (11)
       $Gamma, p: circle C tack V: Sigma[sans("op")]$.
     - We derive the conclusion as follows:
     #align(center, rule-set(
@@ -1106,37 +1207,44 @@ We are now ready to state and prove preservation:
         rule(
           name: smallcaps[TC-Inter],
           rule(
-            name: $(8)$,
+            name: $(11)$,
             $Gamma, p: circle C tack V: Sigma[sans("op")]$
           ),
           rule(
-            name: $(6)$,
+            name: $(9)$,
             $Gamma, p: circle C tack cal(F)[N]: E, sans("op"): F$
           ),
-          $(9) quad Gamma, p: circle C tack einter("op", V, cal(F)[N]):
+          $(12) quad Gamma, p: circle C tack einter("op", V, cal(F)[N]):
             A bang E union.sq F$
         ),
       ),
-      prooftree(
-        rule(
-          name: smallcaps[TC-Prom],
-          rule(
-            name: smallcaps[TC-Sub],
+      scale(82.5%, reflow: true,
+        prooftree(
+          rule(name: smallcaps[TC-Sub],
             rule(
-              name: $(1)$,
-              $Gamma, x: Sigma[sans("op'")] tack M: circle C bang
-              E[sans("op'")]$
+              name: smallcaps[TC-Prom],
+              rule(
+                name: smallcaps[TC-Sub],
+                rule(
+                  name: $(4)$,
+                  $Gamma, x: Sigma[sans("op'")] tack M: circle C bang
+                  F'[sans("op'")]$
+                ),
+                rule(
+                  name: $(10)$,
+                  $F'[sans("op'")] subset.eq.sq (F union.sq G)[sans("op'")]$
+                ),
+                $Gamma, x: Sigma[sans("op'")] tack M: circle C bang
+                  (F union.sq G)[sans("op'")]$
+              ),
+              $(12)$,
+              $Gamma tack eprom("op'", x, M, p, einter("op", V, cal(F)[N])):
+              A bang F union.sq G$
             ),
-            rule(
-              name: $(7)$,
-              $E[sans("op'")] subset.eq.sq (E union.sq F)[sans("op'")]$
-            ),
-            $Gamma, x: Sigma[sans("op'")] tack M: circle C bang
-              (E union.sq F)[sans("op'")]$
-          ),
-          $(9)$,
-          $Gamma tack eprom("op'", x, M, p, einter("op", V, cal(F)[N])):
-          A bang E union.sq F$
+            rule(name: $(1)$, $F union.sq G subset.eq.sq E$),
+            $Gamma tack eprom("op'", x, M, p, einter("op", V, cal(F)[N])):
+            A bang E$
+          )
         )
       )
     ))
@@ -1305,6 +1413,34 @@ $
 (Technically this is typeable, but $p$ will have type $circle circle A$
 and will have to be awaited twice in $N$, which is annoying.)
 
+*Implicit Subeffecting*.
+It is often metatheoretically easier to have an explicit $punct("coerce") M$
+term in our syntax to witness subeffecting. In this language, it is not as
+straightforward for the following reasons:
+- the $punct("coerce") M$ term pollutes our evaluation contexts;
+  - if we _exclude_ $punct("coerce") M$ from evaluation contexts,
+    then we certainly need to allow our preservation theorem
+    to step to an arbitrary subeffect, a fact which is currently
+    implicit in the type system (which I like more:
+    better to have the mess in the proofs rather than the statements);
+- it is not obvious whether we should include $punct("coerce")$
+  in our promise contexts and/or pure contexts;
+  - and if the answer is "we should", then the metatheory for those
+    gets polluted as well;
+- the $punct("coerce")$ term also pollutes our value forms
+  and blocking judgments, slightly impeding our metatheory for progress:
+  - if we take the obvious rule $punct("coerce val") V ~> punct("val") V$,
+    then we cannot discard $punct("coerce")$ at values of form
+    $cal(P)[punct("val") V]$, and
+  - how exactly to account for values of this form in the semantics
+    is not obvious.
+I highly suspect there are solutions to all the above issues,
+but taken together, this means there is no "standard" elaboration
+from an implicit-coercion semantics to an explicit-coercion semantics.
+We want this elaboration to be standard, since otherwise we would need
+to compare metatheories between the two languages,
+which defeats my goal of avoiding doing implicit-coercion metatheory.
+
 == Extended Handlers <aehext>
 
 We consider the extension of $lambda_æ$ with
@@ -1435,17 +1571,21 @@ but $E subset.eq.sq F$ and $F subset.eq.sq E$.
 
 We define _bisimulation_ $E approx F$ to hold
 when $E subset.eq.sq F$ and $F subset.eq.sq E$.
+($subset.eq.sq$ is then a partial order up to $approx$.)
 
-We can now proceed to a similar characterization of _joins_:
+We can now proceed to a similarly coinductive characterization of _joins_:
 
 #definition[Join bisimulation][
   A relation $R subset.eq sans("Eff") times sans("Eff") times sans("Eff")$
   is a _join bisimulation_ if, whenever $(E, F, G) in R$, then:
   - $"unfold"(E) = {rho_1}$ and $"unfold"(F) = {rho_2}$ and
     $"unfold"(G) = {rho_3}$,
-  - $sans("dom")(rho_1) union sans("dom")(rho_2) = sans("dom")(rho_3)$, and
-  - for all $sans("op") in sans("dom")(rho_3)$, we have
-    $(rho_1[sans("op")], rho_2[sans("op")], rho_3[sans("op")]) in R$.
+  - for all $sans("op") in sans("dom")(rho_1) inter sans("dom")(rho_2)$,
+    we have $(rho_1[sans("op")], rho_2[sans("op")], rho_3[sans("op")]) in R$,
+  - for all $sans("op") in sans("dom")(rho_1) \\ sans("dom")(rho_2)$,
+    we have $rho_1[sans("op")] approx rho_3[sans("op")]$, and
+  - for all $sans("op") in sans("dom")(rho_2) \\ sans("dom")(rho_1)$,
+    we have $rho_2[sans("op")] approx rho_3[sans("op")]$.
 ]
 
 #definition[Joins][
@@ -1454,11 +1594,11 @@ We can now proceed to a similar characterization of _joins_:
   if there exists _some_ join bisimulation $R$ with $(E, F, G) in R$.
 ]
 
-We write $E union.sq F$ to abbreviate that there is
-_some_ $G$ for which $E union.sq F = G$.
+We write $E union.sq F$ to abbreviate some
+$G$ for which $E union.sq F = G$.
 We justify this notation via the following lemma:
 
-#lemma[Join functionality-up-to-$approx$][
+#lemma[Join functionality up to $approx$][
   If $E union.sq F = G_1$ and $E union.sq F = G_2$,
   then $G_1 approx G_2$.
 ]
@@ -1642,6 +1782,8 @@ More interesting are the alterations to preservation:
 #proof[
   Again, we work through only those cases which involve our extended
   promise handlers: the rest are identical to @aesimple-prez.
+  Throughout, we implicitly appeal to a modified inversion lemma which
+  accounts for subeffecting.
 
   #case[$einter("op", V, cal(F)[
     epromst("op", x med r med s, M, W, p, N)])$\ $
@@ -1649,75 +1791,85 @@ More interesting are the alterations to preservation:
     (#text(features: (smcp: 0))[where]
     $V_r = (lambda y.
       epromst("op", x med r med s, M, y, p, punct("val") p))$][
-    We start with the following,
-    using @aesimple-fdecomp (decomposition) as a derived rule:
+    We start with the following:
+
     $
-      (1) = Gamma, x: Sigma[sans("op")],
-      r: S ->^(F') circle C, s: A tack M: circle C bang F'
+      (1) F union.sq G subset.eq.sq E
+      quad (2) E' subset.eq.sq F, sans("op"): G
+      quad (3) F' subset.eq.sq E'
+      quad (4) G' subset.eq.sq F'[sans("op")]\
+      (5) Gamma, x: Sigma[sans("op")],
+      r: S -->^(sans("op"): G') circle C, s: S tack M: circle C bang G'
     $
+
     #align(center, rule-set(
       prooftree(
         rule(
           name: smallcaps[TC-PromRS],
-          rule($(2)$, $Gamma tack W: S$),
-          rule($(3)$, $F' subset.eq.sq F$),
-          $(1)$,
-          rule($(4)$, $Gamma, p: circle C tack N: B bang E, sans("op"): F$),
-          $(5) quad Gamma tack epromst("op", x med r med s, M, W, p, N):
-          B bang E, sans("op"): F$
+          rule($(6)$, $Gamma tack W: S$),
+          $(3)-(5)$,
+          rule($(7)$, $Gamma, p: circle C tack N: B bang F'$),
+          $(8) quad Gamma tack epromst("op", x med r med s, M, W, p, N):
+          B bang E'$
         )
       ),
-      prooftree(
-        rule(
-          name: smallcaps[TC-Inter],
-          rule($(6)$, $Gamma tack V: Sigma[sans("op")]$),
+      scale(90%, reflow: true,
+        prooftree(
           rule(
-            name: [@aesimple-fdecomp[]],
-            rule($(7)$, $Gamma tack cal(F): B => A bang E, sans("op"): F$),
-            $(5)$,
-            $Gamma tack cal(F)[epromst("op", x med r med s, M, W, p, N)]:
-              A bang E, sans("op"): F$
-          ),
-          $Gamma tack einter("op", V, cal(F)[
-            epromst("op", x med r med s, M, W, p, N)]):
-          A bang E union.sq F$
+            name: smallcaps[TC-Inter],
+            rule($(9)$, $Gamma tack V: Sigma[sans("op")]$),
+            rule(
+              name: [@aesimple-fdecomp[]],
+              rule($(10)$, $Gamma tack cal(F): B => A bang F, sans("op"): G$),
+              $(8)$,
+              $(2)$,
+              $Gamma tack cal(F)[epromst("op", x med r med s, M, W, p, N)]:
+                A bang F, sans("op"): G$
+            ),
+            $(1)$,
+            $Gamma tack einter("op", V,
+              cal(F)[epromst("op", x med r med s, M, W, p, N)]):
+            A bang E$
+          )
         )
       )
     ))
     - We first derive the type of $V_r$ as follows:
-    #align(center, rule-set(
+    #align(center, scale(85%, reflow: true,
       prooftree(
         rule(name: smallcaps[TV-Lam],
           rule(name: smallcaps[TV-PromRS],
             rule(name: smallcaps[TV-Var],
               $Gamma, y: S tack y: S$
             ),
-            $F' subset.eq.sq F'$,
-            $(1)$,
+            $sans("op"): G' subset.eq.sq sans("op"): G'$,
+            $(5)$,
             rule(name: smallcaps[TC-Val],
               rule(name: smallcaps[TV-Var],
                 $Gamma, y: S, p: circle C tack p: circle C$
               ),
               $Gamma, y: S, p: circle C tack punct("val") p:
-              circle C bang F'$
+              circle C bang sans("op"): G'$
             ),
             $Gamma, y: S tack
             epromst("op", x med r med s, M, y, p, punct("val") p):
-            circle C bang F'$
+            circle C bang sans("op"): G'$
           ),
-          pad(top: 0.3em)[$(8) quad Gamma tack V_r: S ->^(F') circle C$]
+          pad(top: 0.4em)[
+            $(11) quad Gamma tack V_r: S ->^(sans("op"): G') circle C$
+          ]
         )
       )
     ))
-    - By substitution on (1) using (6), (8), and (2),
-      we have (9) $Gamma tack M[V\/x, V_r\/r, W\/s]: circle C bang F'$.
-    - By @aesimple-fplug (plugging) on (4) and (7),
-      we get (10)
-      $Gamma, p: circle C tack cal(F)[N]: A bang E, sans("op"): F$.
-    - Weakening (6) gives us (11)
+    - By substitution on (5) using (6), (9), and (11),
+      we have (12) $Gamma tack M[V\/x, V_r\/r, W\/s]: circle C bang G'$.
+    - By @aesimple-fplug (plugging) on (7) and (10),
+      we get (13)
+      $Gamma, p: circle C tack cal(F)[N]: A bang F, sans("op"): G$.
+    - Weakening (9) gives us (14)
       $Gamma, p: circle C tack V: Sigma[sans("op")]$.
-    - From (3) and definitions of $subset.eq.sq$ and $union.sq$,
-      we have (12) $F' subset.eq.sq E union.sq F$.
+    - From (2)-(4) and various properties of $subset.eq.sq$ and $union.sq$,
+      we get that $G' subset.eq.sq G subset.eq.sq F union.sq G$.
     - We derive the conclusion as follows:
     #align(center, rule-set(
       prooftree(
@@ -1729,28 +1881,36 @@ More interesting are the alterations to preservation:
           ),
           rule(
             name: $(10)$,
-            $Gamma, p: circle C tack cal(F)[N] : A bang E, sans("op"): F$
+            $Gamma, p: circle C tack cal(F)[N] : A bang F, sans("op"): G$
           ),
           $(13) quad Gamma, p: circle C tack einter("op", V, cal(F)[N]):
-          A bang E union.sq F$
+          A bang F union.sq G$
         ),
       ),
-      prooftree(
-        rule(
-          name: smallcaps[TC-Let],
-          rule(
-            name: smallcaps[TC-Sub],
+      scale(85%, reflow: true,
+        prooftree(
+          rule(name: smallcaps[TC-Sub],
             rule(
-              name: $(9)$,
-              $Gamma tack M[V\/x,V_r\/r,W\/s]: circle C bang F'$
+              name: smallcaps[TC-Let],
+              rule(
+                name: smallcaps[TC-Sub],
+                rule(
+                  name: $(9)$,
+                  $Gamma tack M[V\/x,V_r\/r,W\/s]: circle C bang G'$
+                ),
+                rule(name: $(12)$, $G' subset.eq.sq F union.sq G$),
+                $Gamma tack M[V\/x]: circle C bang F union.sq G$
+              ),
+              $(13)$,
+              $Gamma tack elet(p, M[V\/x, V_r\/r, W\/s],
+              einter("op", V, cal(F)[N])):
+              A bang F union.sq G$
             ),
-            rule(name: $(12)$, $F' subset.eq.sq E union.sq F$),
-            $Gamma tack M[V\/x]: circle C bang E union.sq F$
-          ),
-          $(13)$,
-          $Gamma tack elet(p, M[V\/x, V_r\/r, W\/s],
-          einter("op", V, cal(F)[N])):
-          A bang E union.sq F$
+            $(1)$,
+            $Gamma tack elet(p, M[V\/x, V_r\/r, W\/s],
+            einter("op", V, cal(F)[N])):
+            A bang E$
+          )
         )
       )
     ))
@@ -1758,49 +1918,57 @@ More interesting are the alterations to preservation:
 
   #case[$einter("op", V, cal(F)[epromst("op'", x, M, W, p, N)])$\ $
   ~>epromst("op'", x, M, W, p, einter("op", V, cal(F)[N]))$][
-    We start with the following,
-    using @aesimple-fdecomp (decomposition) as a derived rule:
+    We start with the following:
 
     $
-      (1) = Gamma, x: Sigma[sans("op'")],
-      r: S ->^(F') circle C, s: A tack M: circle C bang F'
+      (1) F union.sq G subset.eq.sq E
+      quad (2) E' subset.eq.sq F, sans("op"): G
+      quad (3) F' subset.eq.sq E'
+      quad (4) G' subset.eq.sq F'[sans("op'")]\
+      (5) Gamma, x: Sigma[sans("op'")],
+      r: S -->^(sans("op'"): G') circle C, s: S tack M: circle C bang G'
     $
+
     #align(center, rule-set(
       prooftree(
         rule(
           name: smallcaps[TC-PromRS],
-          rule($(2)$, $Gamma tack W: S$),
-          rule($(3)$, $F' subset.eq.sq E[sans("op'")]$),
-          $(1)$,
-          rule($(4)$, $Gamma, p: circle C tack N: B bang E, sans("op"): F$),
-          $(5) quad Gamma tack epromst("op", x med r med s, M, W, p, N):
-          B bang E, sans("op"): F$
+          rule($(6)$, $Gamma tack W: S$),
+          $(3)-(5)$,
+          rule($(7)$, $Gamma, p: circle C tack N: B bang F'$),
+          $(8) quad Gamma tack epromst("op'", x med r med s, M, W, p, N):
+          B bang E'$
         )
       ),
-      prooftree(
-        rule(
-          name: smallcaps[TC-Inter],
-          rule($(6)$, $Gamma tack V: Sigma[sans("op")]$),
+      scale(90%, reflow: true,
+        prooftree(
           rule(
-            name: [@aesimple-fdecomp[]],
-            rule($(7)$, $Gamma tack cal(F): B => A bang E, sans("op"): F$),
-            $(5)$,
-            $Gamma tack cal(F)[epromst("op", x med r med s, M, W, p, N)]:
-              A bang E, sans("op"): F$
-          ),
-          $Gamma tack einter("op", V, cal(F)[
-            epromst("op", x med r med s, M, W, p, N)]):
-          A bang E union.sq F$
+            name: smallcaps[TC-Inter],
+            rule($(9)$, $Gamma tack V: Sigma[sans("op")]$),
+            rule(
+              name: [@aesimple-fdecomp[]],
+              rule($(10)$, $Gamma tack cal(F): B => A bang F, sans("op"): G$),
+              $(8)$,
+              $(2)$,
+              $Gamma tack cal(F)[epromst("op'", x med r med s, M, W, p, N)]:
+                A bang F, sans("op"): G$
+            ),
+            $(1)$,
+            $Gamma tack einter("op", V,
+              cal(F)[epromst("op'", x med r med s, M, W, p, N)]):
+            A bang E$
+          )
         )
       )
     ))
-    - By @aesimple-fplug (plugging) on (4) and (7),
-      alongside weakening on (7),
-      we obtain (8) that
-      $Gamma, p: circle C tack cal(F)[N]: A bang E, sans("op"): F$.
-    - By (3) and definition of $subset.eq.sq$, we have (9)
-      $F' subset.eq.sq (E union.sq F)[sans("op'")]$.
-    - Weakening (6) gives us (10)
+    - By @aesimple-fplug (plugging) on (7) and (10),
+      alongside weakening on (10),
+      we obtain (11) that
+      $Gamma, p: circle C tack cal(F)[N]: A bang F, sans("op"): G$.
+    - From (2)-(4) and various properties of $subset.eq.sq$ and $union.sq$,
+      we get (12) that
+      $G' subset.eq.sq F[sans("op'")] subset.eq.sq (F union.sq G)[sans("op'")]$.
+    - Weakening (9) gives us (13)
       $Gamma, p: circle C tack V: Sigma[sans("op")]$.
     - We derive the conclusion as follows:
     #align(center, rule-set(
@@ -1808,29 +1976,38 @@ More interesting are the alterations to preservation:
         rule(
           name: smallcaps[TC-Inter],
           rule(
-            name: $(10)$,
+            name: $(13)$,
             $Gamma, p: circle C tack V: Sigma[sans("op")]$
           ),
           rule(
-            name: $(8)$,
-            $Gamma, p: circle C tack cal(F)[N]: E, sans("op"): F$
+            name: $(11)$,
+            $Gamma, p: circle C tack cal(F)[N]: F, sans("op"): G$
           ),
-          $(11) quad Gamma, p: circle C tack einter("op", V, cal(F)[N]):
-            A bang E union.sq F$
+          $(14) quad Gamma, p: circle C tack einter("op", V, cal(F)[N]):
+            A bang F union.sq G$
         ),
       ),
-      prooftree(
-        rule(
-          name: smallcaps[TC-PromRS],
-          $(2)$,
-          $(1)$,
-          rule(name: $(9)$,
-            $F' subset.eq.sq (E union.sq F)[sans("op'")] $
-          ),
-          $(11)$,
-          $Gamma tack
-          epromst("op'", x med r med s, M, W, p, einter("op", V, cal(F)[N])):
-          A bang E union.sq F$
+      scale(90%, reflow: true,
+        prooftree(
+          rule(
+            name: smallcaps[TC-Sub],
+            $(1)$,
+            rule(
+              name: smallcaps[TC-PromRS],
+              $(5)$,
+              $(6)$,
+              rule(name: $(13)$,
+                $G' subset.eq.sq (F union.sq G)[sans("op'")] $
+              ),
+              $(14)$,
+              $Gamma tack
+              epromst("op'", x med r med s, M, W, p, einter("op", V, cal(F)[N])):
+              A bang F union.sq G$
+            ),
+            $Gamma tack
+            epromst("op'", x med r med s, M, W, p, einter("op", V, cal(F)[N])):
+            A bang E$
+          )
         )
       )
     ))
@@ -1838,6 +2015,7 @@ More interesting are the alterations to preservation:
 ]
 
 == Effect Semantics
+
 A question from @aehext-rec lingers: how do we know our
 subeffecting relationship is "correct"?
 
@@ -1862,7 +2040,7 @@ poses no real challenge. A typical progress theorem goes:
 ]
 
 #theorem[
-  If $Gamma tack M : A bang E$, then either
+  If $emptyset tack M : A bang E$, then either
   $M ~> N$, $M equiv punct("val") V$,
   or $M equiv cal(E)[punct("perform") sans("op")(V)]$
   for some $sans("op") in sans("dom")(E)$.
@@ -1875,10 +2053,6 @@ _guarantee_ that $sans("op")$ is in the effect
 type $E$, and an arbitrary subeffecting relationship
 would violate this guarantee, prohibiting us
 from proving progress.
-
-#inline-note[
-  TODO: refine below discussion
-]
 
 A naive solution might attempt to associate operation labels
 with their promise variables in the judgment $Psi "blocks" M$,
@@ -1945,22 +2119,25 @@ in the obvious way to incorporate flagged interrupts.
 
 We expect that _all_ interrupts in a user-level computation
 have the $natural$ default flag.
-This gives us the following translation,
+This gives us the following translation $arrow.t trans(.)$,
 from the standard syntax of @aehext to the
 instrumented syntax:
 $
-  trans(einter("op", V, M)) &eq.delta
-  einter("op"^natural, trans(V), trans(M))
+  arrow.t trans(einter("op", V, M)) eq.delta
+  einter("op"^natural, arrow.t trans(V), arrow.t trans(M))
 $
 and the homomorphic extension in all other cases.
 
-The translation from the instrumented syntax back to the
+The translation $arrow.b trans(.)$ from the instrumented syntax back to the
 standard syntax consists in "flag erasure",
 which is the homomorphic extension of:
 $
-  trans(einter("op"^phi, V, M)) &eq.delta
-  einter("op", trans(V), trans(M))
+  arrow.b trans(einter("op"^phi, V, M)) &eq.delta
+  einter("op", arrow.b trans(V), arrow.b trans(M))
 $
+
+We have that $arrow.b trans(.)$ is a _left inverse_ of $arrow.t trans(.)$,
+that is, $arrow.b trans(arrow.t trans(M)) = M$.
 
 *Semantics.*
 For brevity, we start with the handlers of @lambda-ae-simply,
@@ -1978,6 +2155,7 @@ with three key changes from the original rules:
     ~>^phi
     &elet(p, M[V\/x], einter("op"^phi, V, cal(F)[N]))
   $
+  (This is the only possible "source" of a $arrow.zigzag$-step.)
 + Every "axiomatic" rule (aside from #smallcaps[E-Prom])
   receives the $natural$ flag.
   For instance, the application rule #smallcaps[E-App] becomes
@@ -1991,12 +2169,11 @@ with three key changes from the original rules:
 
 This semantics is the same as our original, in the following sense:
 #theorem[Semantic equivalence][
-  Using the translations defined above:
   - (Non-instrumented to instrumented.)
-    If $M ~> N$, then $trans(M) ~>^natural trans(N)$.
+    If $M ~> N$, then $arrow.t trans(M) ~>^natural arrow.t trans(N)$.
   - (Instrumented to non-instrumented.)
-    If $M ~>^phi N$, then $trans(M) ~> trans(N)$.
-]
+    If $M ~>^phi N$, then $arrow.b trans(M) ~> arrow.b trans(N)$.
+]<aeinstr-semeq>
 
 === Soundness of Effect Typing
 
@@ -2007,9 +2184,13 @@ be "interruptable":
   Say $sans("op") arrow.zigzag M$,
   read "$sans("op")$ (semantically) interrupts $M$",
   iff there exists some step sequence
-  $einter("op"^arrow.zigzag, V, M) attach(~>, t: natural, tr: *) N
+  $einter("op"^arrow.zigzag, V, arrow.t trans(M))
+  attach(~>, t: natural, tr: *) N
   ~>^arrow.zigzag N'$.
 ]
+
+Above, $M$ is a non-instrumented computation, which we instrument via
+the $arrow.t trans(.)$ translation in the definition.
 
 #definition[Semantic effect typing.][
   Call $theta={overline(sans("op"))}$ a _semantic effect type_.
@@ -2018,7 +2199,7 @@ be "interruptable":
   $sans("op") arrow.zigzag M$.
 ]
 
-In other words, the set of operations which change the behavior of $M$
+In other words, the set of operations which can change the behavior of $M$
 is precisely its semantic effect type.
 We crucially relate the syntactic effect type to the semantic one
 via the following theorem:
@@ -2026,7 +2207,6 @@ via the following theorem:
 #theorem[Effect soundness][
   If $Gamma tack M : A bang E$ and $theta arrow.zigzag M$,
   then $theta subset.eq sans("dom")(E)$.
-  #margin-note[is soundness the right name?]
 ]
 
 #proof[
@@ -2034,40 +2214,130 @@ via the following theorem:
   We seek to show that $sans("op") in sans("dom")(E)$.
 
   By the semantic premise, we have that $sans("op") arrow.zigzag M$,
-  i.e. $einter("op"^arrow.zigzag, V, M) attach(~>, t: natural, tr: *) M'
-  ~>^arrow.zigzag M''$. We proceed by induction on the
+  i.e. $einter("op"^arrow.zigzag, V, arrow.t trans(M))
+  attach(~>, t: natural, tr: *) M_1
+  ~>^arrow.zigzag M_2$. We proceed by induction on the
   length $n$ of the step sequence $attach(~>, t: natural, tr: *)$.
 
   #case[$n=0$][
-    We have that $einter("op"^arrow.zigzag, V, M) ~>^arrow.zigzag M''$.
+    We have that $einter("op"^arrow.zigzag, V, arrow.t trans(M))
+      ~>^arrow.zigzag M'$.
     - By inspection of the rules which can yield $~>^arrow.zigzag$-steps,
       this step originates from #smallcaps[E-Ctx]
       or #smallcaps[E-Prom].
-      - By assumption, there are no $arrow.zigzag$-flagged
-        interrupts in $M$, so #smallcaps[E-Ctx] cannot apply,
+      - By definition of instrumentation, $arrow.t trans(M)$
+        contains no $arrow.zigzag$ flags, so #smallcaps[E-Ctx] cannot apply
         and we must have a step from #smallcaps[E-Prom].
-    - Therefore, $M$ is of the form $eprom("op", x, M', p, N)$.
+    - Therefore, $arrow.t trans(M) equiv
+      cal(F)[eprom("op", x, N'_1, p, N'_2)]$.
+    - It follows that $M equiv cal(F)[eprom("op", x, N_1, p, N_2)]$.
     - By the typing premise, we have the following:
-      #align(center, prooftree(
+      #align(center, scale(85%, reflow: true, prooftree(
         rule(
+          name: [@aesimple-fdecomp[]],
+          $Gamma tack cal(F): B => A bang E$,
+          rule($(1)$, $F subset.eq.sq E$),
           rule(
-            $(1)$,
-            $Gamma, x: Sigma[sans("op")] tack M': circle B bang E[sans("op")]$
+            name: [@aesimple-inv[](f)],
+            rule($(2)$, $G subset.eq.sq F$),
+            rule($(3)$,
+              $Gamma, x: Sigma[sans("op")]
+              tack N_1: circle C bang G[sans("op")]$
+            ),
+            $Gamma, p: circle C tack N_2: B bang G$,
+            $Gamma tack cal(F)[eprom("op", x, N_1, p, N_2)]: B bang F$
           ),
-          $Gamma, p: circle B tack N : A bang E$,
-          $Gamma tack eprom("op", x, M', p, N): A bang E$
+          $Gamma tack cal(F)[eprom("op", x, N_1, p, N_2)]: A bang E$
         )
-      ))
-    - $(1)$ tells us that $sans("op") in sans("dom")(E)$,
-      which is what we wanted to show.
+      )))
+    - $(3)$ tells us that $sans("op") in sans("dom")(G)$.
+      By $(1)$ and $(2)$, we get that $sans("op") in sans("dom")(E)$
+      and we are done.
   ]
 
   #case[$n > 0$][
     We have that
-    $einter("op"^arrow.zigzag, V, M) ~>^natural M'''
-    attach(~>, t: natural, tr: *) M' ~>^arrow.zigzag M''$.
+    $einter("op"^arrow.zigzag, V, arrow.t trans(M)) ~>^natural M_1
+    attach(~>, t: natural, tr: *) M_2 ~>^arrow.zigzag M_3$.
+    We case-analyze on the derivation of the single $~>^natural$ step;
+    since the outermost construct is an $punct("interrupt")$,
+    we consider only four possibilities:
 
-    #inline-note[To be continued...]
+    #subcase[#smallcaps[E-Prom]][
+      Impossible. Since our interrupt is flagged with $arrow.zigzag$,
+      rule #smallcaps[E-Prom] can only take a $arrow.zigzag$ step,
+      which contradicts our assumption of a $~>^natural$ step.
+    ]
+
+    #subcase[#smallcaps[E-Disc]][
+      Impossible. We get from #smallcaps[E-Disc] that
+      $einter("op"^arrow.zigzag, V, punct("val") W) ~>^natural punct("val") W$,
+      but $punct("val") W$ cannot step, which contradicts our assumption
+      that $M_1 attach(~>, t: natural, tr: *) M_2 ~>^arrow.zigzag M_3$.
+    ]
+
+    #subcase[#smallcaps[E-Ctx]][
+      We have:
+      #align(center, prooftree(
+        rule(
+          rule($(1)$, $arrow.t trans(M) ~>^natural N$),
+          $einter("op"^arrow.zigzag, V, arrow.t trans(M))
+          ~>^natural
+          einter("op"^arrow.zigzag, V, N)$
+        )
+      ))
+      - By @aeinstr-semeq (semantic equivalence) on (1), we have (2) that
+        $M ~> arrow.b trans(N)$.
+      - By @aesimple-prez (preservation) on (2) and the typing premise,
+        we have that $Gamma tack arrow.b trans(N): A bang E$.
+      - By assumption, we have that $einter("op"^arrow.zigzag, V, N)
+        attach(~>, t: natural, tr: *) M_2 ~>^arrow.zigzag M_3$.
+        Then by inductive hypothesis, we have that $sans("op") in E$
+        and we are done.
+    ]
+
+    #subcase[#smallcaps[E-Fwd]][
+      We have that
+      $
+        &einter("op"^arrow.zigzag, V, cal(F)[eprom("op'", x, N'_1, p, N'_2)])\
+        ~>^natural
+        &eprom("op'", x, N'_1, p, einter("op"^arrow.zigzag, V, cal(F)[N'_2]))
+      $
+      - From the form of the left-hand side, we have $arrow.t trans(M) equiv
+        cal(F)[eprom("op'", x, N'_1, p, N'_2)]$.
+      - It follows that $M equiv cal(F)[eprom("op'", x, N_1, p, N_2)]$.
+      - By the typing premise, we have the following:
+        #align(center, scale(82.5%, reflow: true, prooftree(
+          rule(
+            name: [@aesimple-fdecomp[]],
+            rule($(1)$, $Gamma tack cal(F): B => A bang E$),
+            rule($(2)$, $F subset.eq.sq E$),
+            rule(
+              name: [@aesimple-inv[](f)],
+              rule($(3)$, $G subset.eq.sq F$),
+              $Gamma, x: Sigma[sans("op")]
+              tack N_1: circle C bang G[sans("op")]$,
+              rule($(4)$,
+                $Gamma, p: circle C tack N_2: B bang G$,
+              ),
+              $Gamma tack cal(F)[eprom("op'", x, N_1, p, N_2)]: B bang F$
+            ),
+            $Gamma tack cal(F)[eprom("op'", x, N_1, p, N_2)]: A bang E$
+          )
+        )))
+      - By @aesimple-fplug (plugging) on (1) and (4), noting that
+        $E subset.eq.sq F subset.eq.sq G$ by (2) and (3), we have
+        (5) $Gamma, p: circle C tack cal(F)[N_2]: A bang E$.
+      - By analysis of the semantics, the only way the right-hand side can step
+        is via #smallcaps[E-Ctx] with $cal(E)=eprom("op'", x, N'_1, p, [.])$,
+        so to satisfy the assumption that
+        $M_1 attach(~>, t: natural, tr: *) M_2 ~>^arrow.zigzag M_3$,
+        we must have (6) $einter("op"^arrow.zigzag, V, cal(F)[N'_2])
+          attach(~>, t: natural, tr: *) M_4 ~>^arrow.zigzag M_5
+        $.
+      - By inductive hypothesis on (5) and (6), we have
+        $sans("op") in E$ and we are done.
+    ]
   ]
 ]
 
