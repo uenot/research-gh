@@ -2326,7 +2326,7 @@ via the following theorem:
           )
         )))
       - By @aesimple-fplug (plugging) on (1) and (4), noting that
-        $E subset.eq.sq F subset.eq.sq G$ by (2) and (3), we have
+        $G subset.eq.sq F subset.eq.sq E$ by (2) and (3), we have
         (5) $Gamma, p: circle C tack cal(F)[N_2]: A bang E$.
       - By analysis of the semantics, the only way the right-hand side can step
         is via #smallcaps[E-Ctx] with $cal(E)=eprom("op'", x, N'_1, p, [.])$,
